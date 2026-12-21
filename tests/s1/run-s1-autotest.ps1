@@ -8,7 +8,7 @@ $logp = Join-Path $out 's1-autotest.log'
 $drvp = Join-Path $out 's1-driver.log'
 Remove-Item -LiteralPath $logp -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $drvp -ErrorAction SilentlyContinue
-Get-ChildItem -LiteralPath $shots -Filter '*.png' -ErrorAction SilentlyContinue | Remove-Item -Force
+Get-ChildItem -LiteralPath $shots -Filter 's1-0*.png' -ErrorAction SilentlyContinue | Remove-Item -Force
 
 $exe = Join-Path $here '..\..\target\debug\ehone-browser-3.exe' | Resolve-Path
 $env:EHONE_S1_AUTOTEST = '1'
