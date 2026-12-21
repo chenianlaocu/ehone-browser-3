@@ -97,6 +97,7 @@ Tauri 主窗口 (HWND 0xD31ACA) ── 主 Tauri webview: wry 管理的 WebView2
   → **S0 的 API 集合要求 Runtime ≥ 92.0.902.49**。本 gate 把 min Runtime 定为 92.0.902.49；启动门禁用 `GetAvailableCoreWebView2BrowserVersionString` 比较，之后每个新 API 仍用 QueryInterface（RuntimeCaps）门控，不按版本号硬编码（指南 §4.11）。
 - 限制（必须标为未验证）：本机只装了 159.0.4402.72，**没有** 92.x 实机回测。该 floor 来自官方文档的 API 引入 build 推论，不是实测；S1 需找低版本机复测，否则以 RuntimeCaps 为准。
 - 参考链接：https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2_4 , https://learn.microsoft.com/microsoft-edge/webview2/release-notes/runtime/ , https://learn.microsoft.com/microsoft-edge/webview2/release-notes/sdk/1-0-902-49
+
 ## 9. 明确不在本 S0 范围（留给 S1+）
 
 NewWindowRequested、ProcessFailed/crash、ServerCertificateErrorDetected、ContextMenuRequested、AcceleratorKeyPressed、ClearBrowsingDataAsync、CapturePreviewAsync/PrintToPdfAsync、TrySuspendAsync、WebResourceRequested —— 未在本轮 spike 测（不在 S0 gate 的枚举内），不能当“已验证”。
