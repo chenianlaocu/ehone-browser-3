@@ -224,6 +224,10 @@ impl Engine {
         self.apply_layout();
     }
 
+    pub fn set_content_top(&mut self, top: i32) {
+        self.top = top;
+    }
+
     pub fn content_hwnd(&self) -> isize {
         self.content_hwnd.0 as isize
     }

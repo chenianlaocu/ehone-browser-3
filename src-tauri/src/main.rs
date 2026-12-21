@@ -27,13 +27,15 @@ fn main() {
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");
             let hwnd = win.hwnd().expect("main hwnd");
-            state::init(app.handle().clone(), hwnd.0 as isize).expect("state init");
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let content_top_px = (state::CONTENT_TOP_CSS * scale).round() as i32;
+            state::init(app.handle().clone(), hwnd.0 as isize, content_top_px).expect("state init");
             selftest::maybe_start(app.handle().clone());
             Ok(())
         })
-        .on_window_event(|_window, event| {
+        .on_window_event(|window, event| {
             if let tauri::WindowEvent::Resized(_) = event {
-                state::resize();
+                state::resize(window.scale_factor().unwrap_or(1.0));
             }
         })
         .run(tauri::generate_context!())

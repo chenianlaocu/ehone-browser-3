@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter};
 use ehone_engine::{Engine, TabEvent};
 
 /// Chrome (tab strip 40 + toolbar 48) consumes the top 88 px of the window.
-pub const CONTENT_TOP: i32 = 88;
+pub const CONTENT_TOP_CSS: f64 = 88.0;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -163,9 +163,9 @@ pub fn pump_and_emit() {
 }
 
 /// Called once from Tauri .setup() on the UI thread.
-pub fn init(app: AppHandle, main_hwnd: isize) -> Result<(), String> {
+pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(), String> {
     let rt = ehone_engine::runtime_version().unwrap_or_default();
-    let engine = Engine::new(main_hwnd, CONTENT_TOP, Box::new(on_engine_event))?;
+    let engine = Engine::new(main_hwnd, content_top_px, Box::new(on_engine_event))?;
     let st = AppState {
         tabs: vec![TabRec {
             id: 1,
@@ -187,10 +187,11 @@ pub fn init(app: AppHandle, main_hwnd: isize) -> Result<(), String> {
     Ok(())
 }
 
-pub fn resize() {
+pub fn resize(scale: f64) {
     STATE.with(|c| {
         if let Ok(mut g) = c.try_borrow_mut() {
             if let Some(st) = g.as_mut() {
+                st.engine.set_content_top((CONTENT_TOP_CSS * scale).round() as i32);
                 st.engine.resize();
             }
         }

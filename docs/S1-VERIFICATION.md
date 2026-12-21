@@ -120,7 +120,7 @@ S1_AUTOTEST_DONE
 
 - 未做：内部页（Settings/History/...）、autocomplete、会话、SQLite、favicon、快捷键、主题模式切换、右键菜单、真实网络网页仅 fixture 验证（bing 搜索 URL 与 file:// 页面）。
 - 已知限制：selftest 用 `EHONE_S1_AUTOTEST=1` 直接调用状态机（同一套 Rust 函数，非 UI 点击）；UI 通过 browser_snapshot invoke 已验证（截图 runtimeVersion 显示）。
-- 低版本 Runtime 仍只文档依据（S0 §8）；未在 125/150% DPI 测。
+- 低版本 Runtime 仍只文档依据（S0 §8）；125% DPI 实测发现并修复了 content top 未乘 scale_factor（页面盖住地址栏）；150% DPI 未测。
 
 
 ## 实机 UI 交互回归（2026-12-21，cua 真窗口操作）
@@ -133,3 +133,11 @@ S1_AUTOTEST_DONE
 
 修复后重跑 `tests/s1/run-s1-autotest.ps1` 仍全过（AC01/03/04=true）。
 cua 实机点 NewTab「必应」磁贴 → 页面加载 https://cn.bing.com/（title `搜索 - Microsoft 必应`）；截图 `tests/s1/out/screenshots/s1-live-bing.png`。
+
+
+## DPI 修复（125%，用户反馈）
+
+- 现象（用户截图）：网页 content controller 向上盖住地址栏/工具栏。
+- 原因：Tauri `GetClientRect` 返回物理像素；CSS 的 88px chrome 高在 125% 缩放下 = 110 物理像素，但代码直接用 88 → 少 22px。
+- 修：`content_top_px = round(88 * window.scale_factor())` 传给 `state::init`；`on_window_event Resized` 用同一公式重算；`Engine::set_content_top`。
+- 验证：修复后 cua 点必应磁贴，地址栏完整可见（`tests/s1/out/screenshots/s1-live-bing.png`），autotest 仍全过。
