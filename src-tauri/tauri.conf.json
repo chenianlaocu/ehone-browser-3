@@ -3,18 +3,22 @@
   "productName": "EhoneBrowser3",
   "version": "0.1.0",
   "identifier": "cn.hiluoli.ehone.browser3",
-  "build": { "frontendDist": "../src" },
+  "build": { "frontendDist": "../dist" },
   "app": {
     "withGlobalTauri": false,
     "windows": [
       {
         "label": "main",
-        "title": "Ehone Browser 3.0 — S0 空壳",
+        "title": "Ehone Browser 3.0",
         "width": 1200,
-        "height": 800
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 600,
+        "center": true,
+        "resizable": true
       }
     ],
-    "security": { "csp": "default-src 'self'" }
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" }
   },
   "bundle": { "active": false }
 }

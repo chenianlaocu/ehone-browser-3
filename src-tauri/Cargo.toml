@@ -2,7 +2,7 @@
 name = "ehone-browser-3"
 version.workspace = true
 edition.workspace = true
-description = "Ehone Browser 3.0 - Tauri 2 main shell (S0 skeleton)"
+description = "Ehone Browser 3.0 - Tauri 2 main shell (S1)"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -11,3 +11,5 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ehone-core = { path = "../crates/ehone-core" }
+ehone-engine = { path = "../crates/ehone-engine" }
