@@ -119,7 +119,25 @@ view_image 观察：01 = 白色 chrome 顶栏 → 深蓝 content → 橙色 OVER
 
 ## H. Git
 
-- 仓库：本地 `D:\Code\ehone-browser-3\.git`，分支 main。
-- 提交见 `git log --oneline`。
+- 本地仓库：`D:\Code\ehone-browser-3\.git`，分支 main；remote origin = https://github.com/chenianlaocu/ehone-browser-3 (private)
+
+```
+cb64d7c chore: ignore generated tauri schema output
+97aa3be S0: include src-tauri shell in workspace + icon; cargo check passes
+18bd12a docs: record GitHub remote for the S0 repo
+464262d S0: ADR-001 (direct WebView2 COM) + spike report + verification evidence
+e752889 S0: add wv2-spike - Tauri main window + direct CoreWebView2 content controller + overlay popup
+eb2390b S0: bootstrap ehone-browser-3 workspace skeleton, docs, CSS baseline
+```
 
 - Remote: https://github.com/chenianlaocu/ehone-browser-3 (private); branch main -> origin/main
+
+
+## I. workspace 空壳 check
+
+```powershell
+cargo check -p ehone-core -p ehone-engine
+# Finished `dev` profile ... in 10.55s
+cargo check -p ehone-browser-3
+# Finished `dev` profile ... in 36.96s
+```
