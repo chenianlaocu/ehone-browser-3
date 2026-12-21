@@ -116,6 +116,8 @@ S1_AUTOTEST_DONE
 
 ## 已知 / 遗留（S1 未做不谎报）
 
+- 与旧版 ensure_url 的差异：Python `urlparse("localhost:8000")` 把 localhost 当 scheme → 旧函数原样返回；指南 §10.1 明确要求 "localhost:8000"→http，所以 `resolve` 显式做 localhost/127.* → http 修正（`ensure_url` 保留旧行为，legacy 测试有记录）。
+
 - 未做：内部页（Settings/History/...）、autocomplete、会话、SQLite、favicon、快捷键、主题模式切换、右键菜单、真实网络网页仅 fixture 验证（bing 搜索 URL 与 file:// 页面）。
 - 已知限制：selftest 用 `EHONE_S1_AUTOTEST=1` 直接调用状态机（同一套 Rust 函数，非 UI 点击）；UI 通过 browser_snapshot invoke 已验证（截图 runtimeVersion 显示）。
 - 低版本 Runtime 仍只文档依据（S0 §8）；未在 125/150% DPI 测。
