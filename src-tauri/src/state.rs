@@ -233,6 +233,10 @@ impl AppState {
     }
 
     fn apply_event(&mut self, id: u64, ev: TabEvent) {
+        if let TabEvent::NewWindowRequested(url) = ev {
+            let _ = self.create_tab(Some(url), false);
+            return;
+        }
         let Some(i) = self.index_of(id) else { return };
         let t = &mut self.tabs[i];
         match ev {
@@ -244,6 +248,7 @@ impl AppState {
             TabEvent::UrlChanged(s) => t.url = s,
             TabEvent::LoadingStarted => t.loading = true,
             TabEvent::LoadingCompleted(_ok) => t.loading = false,
+            TabEvent::NewWindowRequested(_) => {}
             TabEvent::HistoryChanged { can_go_back, can_go_forward } => {
                 t.can_go_back = can_go_back;
                 t.can_go_forward = can_go_forward;

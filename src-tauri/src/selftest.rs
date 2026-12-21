@@ -146,6 +146,23 @@ pub fn maybe_start(app: AppHandle) {
             let s3 = state::snapshot();
             log_line(&summary("STEP9_AFTER_CLOSE_2", &s3));
             log_line(&format!("AC01_AFTER_CLOSE_COUNT={}", s3.tabs.len()));
+        });
+
+        std::thread::sleep(Duration::from_millis(500));
+        let a = app.clone();
+        let _ = a.run_on_main_thread(move || {
+            let u = file_url("new-window.html");
+            let _ = state::with_state(|st| st.omnibox_commit(&u));
+            log_line(&format!("STEP10_NEWWINDOW_PAGE {}", u));
+        });
+
+        std::thread::sleep(Duration::from_millis(2000));
+        let a = app.clone();
+        let _ = a.run_on_main_thread(move || {
+            let s = state::snapshot();
+            log_line(&summary("STEP11_AFTER_NEWWINDOW", &s));
+            let ok = s.tabs.len() == 5 && s.tabs.iter().any(|t| t.url.ends_with("/tests/s1/p1.html"));
+            log_line(&format!("AC05_NEWWINDOW_AS_TAB={}", ok));
             log_line("S1_AUTOTEST_DONE");
         });
     });

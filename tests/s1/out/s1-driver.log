@@ -1,7 +1,7 @@
-driver: started pid=45708
-driver: shot s1-01-five-tabs.png at 5507ms
-driver: shot s1-02-omnibox-search.png at 6252ms
-driver: shot s1-03-page1.png at 8654ms
-driver: shot s1-04-page2.png at 9792ms
-driver: done seen=True elapsed=12866ms exited=False
+driver: started pid=51516
+driver: shot s1-01-five-tabs.png at 5957ms
+driver: shot s1-02-omnibox-search.png at 6714ms
+driver: shot s1-03-page1.png at 9115ms
+driver: shot s1-04-page2.png at 10255ms
+driver: done seen=True elapsed=15572ms exited=False
 driver: exit

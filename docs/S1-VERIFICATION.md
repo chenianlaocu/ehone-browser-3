@@ -149,3 +149,10 @@ cua 实机点 NewTab「必应」磁贴 → 页面加载 https://cn.bing.com/（t
 - 原因：`on_engine_event` 只 `pump_events()` 把 TabEvent 写入 AppState，**没有 `emit_snapshot()`** → React 收不到新快照；点击 tab 触发 command → `with_state` 的 `pump_and_emit` 才把它刷出来。
 - 修：`on_engine_event` 后追加 `emit_snapshot()`（src-tauri/src/state.rs）。
 - 验证（cua）：点必应磁贴后不点 tab，tab item 直接显示「搜索 - Microsoft 必应」、地址栏 Value=https://cn.bing.com/；在微博页点「主页」后同样更新为必应（tab title/地址栏/DOM 一致）。
+
+
+## NewWindowRequested 修复（用户反馈）
+
+- 现象：点击 target=_blank 链接 → WebView2 默认弹自己的新窗口（不是新 tab）。
+- 修：`Engine::new_tab` 订阅 `ICoreWebView2::add_NewWindowRequested`：读 `args.Uri()` → `args.SetHandled(true)` → `TabEvent::NewWindowRequested(url)` → `AppState::apply_event` 调 `create_tab(Some(url), false)`（同窗口新 tab，激活）；`NewWindow` 的 CoreWebView2 引用不使用（drop）。
+- 验证：`tests/s1/new-window.html`（load 后 300ms 自动点 target=_blank）→ `tests/s1/out/s1-autotest.log`: `STEP11_AFTER_NEWWINDOW tabs=5 active=Some(6) ... id=6 ... url=.../tests/s1/p1.html title="S1 TEST PAGE ONE"`；`AC05_NEWWINDOW_AS_TAB=true`。

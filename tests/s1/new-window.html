@@ -1,0 +1,6 @@
+<!doctype html><html><head><meta charset="utf-8"><title>S1 NEW WINDOW LINK</title></head>
+<body style="font-family:Segoe UI,Microsoft YaHei;padding:24px;background:#e8f5e9"><h1>S1 NEW WINDOW LINK</h1>
+<p>Auto-clicking a target=_blank link in 300ms — should open a new TAB, not a WebView2 window.</p>
+<a id="blank" target="_blank" href="p1.html">open p1 in new tab</a>
+<script>window.addEventListener('load', function(){ setTimeout(function(){ document.getElementById('blank').click(); }, 300); });</script>
+</body></html>

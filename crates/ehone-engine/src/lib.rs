@@ -15,7 +15,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, SourceChangedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, SourceChangedEventHandler,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{E_POINTER, HINSTANCE, HWND, RECT};
@@ -33,6 +33,7 @@ pub enum TabEvent {
     LoadingStarted,
     LoadingCompleted(bool),
     HistoryChanged { can_go_back: bool, can_go_forward: bool },
+    NewWindowRequested(String),
 }
 
 pub type EventSink = Box<dyn FnMut(u64, TabEvent)>;
@@ -363,6 +364,28 @@ impl Engine {
                                     can_go_forward: f.as_bool(),
                                 },
                             );
+                        }
+                        Ok(())
+                    })),
+                    &mut token,
+                )
+                .map_err(e2s)?;
+        }
+
+        let mut token = 0i64;
+        let sink_newwin = self.sink.clone();
+        unsafe {
+            webview
+                .add_NewWindowRequested(
+                    &NewWindowRequestedEventHandler::create(Box::new(move |_sender, args| {
+                        if let Some(a) = args {
+                            let mut p = PWSTR::null();
+                            let _ = a.Uri(&mut p);
+                            let url = pwstr_to_string(p);
+                            let _ = a.SetHandled(true);
+                            // If a CoreWebView2 (NewWindow) is provided we simply drop it: we open the URI as a tab.
+                            let _unused_new_window = a.NewWindow();
+                            (sink_newwin.borrow_mut())(id, TabEvent::NewWindowRequested(url));
                         }
                         Ok(())
                     })),
