@@ -1,0 +1,48 @@
+[+   735ms] RUNTIME_VERSION 159.0.4402.72
+[+   735ms] MAIN_HWND 0xD31ACA
+[+   736ms] MAIN_WEBVIEW_MANAGED_BY wry (tauri main window)
+[+   736ms] MAIN_CLIENT 1750x1125
+[+   739ms] CONTENT_CONTAINER_HWND 0x2313B0 class=Static
+[+   740ms] ENV_DEFAULT_READY udf=D:\Code\ehone-browser-3\spikes\wv2-spike\run\default-udf
+[+  1057ms] CONTENT_CONTROLLER_READY
+[+  1058ms] CONTENT_CONTROLLER_VISIBLE bounds=client(1750x997)
+[+  1059ms] SUBSCRIBE DocumentTitleChanged ok=true
+[+  1059ms] SUBSCRIBE NavigationCompleted ok=true
+[+  1059ms] SUBSCRIBE DownloadStarting (ICoreWebView2_4) ok=true
+[+  1060ms] SUBSCRIBE PermissionRequested ok=true
+[+  1060ms] CONTENT_NAVIGATE file:///D:/Code/ehone-browser-3/spikes/wv2-spike/assets/spike-page.html ok=true
+[+  1181ms] ENV_PRIVATE_READY udf=D:\Code\ehone-browser-3\spikes\wv2-spike\run\private-udf-5008
+[+  1263ms] EVENT DocumentTitleChanged: "S0 content controller page"
+[+  1288ms] EVENT DocumentTitleChanged: "S0-CONTENT-LOADED"
+[+  1304ms] EVENT NavigationCompleted: isSuccess=true webErrorStatus=0
+[+  3555ms] PRIVATE_CONTROLLER_READY (hidden, separate environment)
+[+  5974ms] UDF_STATS default_files=120 default_bytes=2681836 private_files=75 private_bytes=1623460
+[+  6280ms] UDF_PATHS default=D:\Code\ehone-browser-3\spikes\wv2-spike\run\default-udf private=D:\Code\ehone-browser-3\spikes\wv2-spike\run\private-udf-5008
+[+  6281ms] EVENT PermissionRequested: kind=3 uri="file:///"
+[+  6282ms] EVENT PermissionRequested: GetDeferral OK -> handler returns WITHOUT answering (deferred)
+[+  6372ms] EVENT DownloadStarting: default_result_file_path="D:\\NDM_Down\\ehone-s0-spike-download.txt"
+[+  6374ms] EVENT DownloadStarting: SetResultFilePath ok=true SetHandled(true) ok=true SetCancel(false) ok=true
+[+  6374ms] SUBSCRIBE DownloadOperation.StateChanged ok=true
+[+  6375ms] SUBSCRIBE DownloadOperation.BytesReceivedChanged ok=true
+[+  6846ms] EVENT DownloadOperation.StateChanged: state=2 (COMPLETED) bytes=49 total=49
+[+  6846ms] DOWNLOAD_COMPLETED_FILE_EXISTS=true path="D:\\Code\\ehone-browser-3\\spikes\\wv2-spike\\run\\downloads\\ehone-s0-spike-download.txt" bytes=49
+[+ 10830ms] COOKIE_COUNTS initial: default=Some(0) private=Some(0)
+[+ 10830ms] COOKIE_SET name=ehone_public ok=true
+[+ 10831ms] COOKIE_AFTER_DEFAULT_SET counts default=Some(1) private=Some(0) default_names=["ehone_public"] private_names=[]
+[+ 10831ms] COOKIE_SET name=ehone_private ok=true
+[+ 10832ms] COOKIE_NAMES_FINAL default=["ehone_public"] private=["ehone_private"]
+[+ 10832ms] COOKIE_ISOLATION_VERDICT default_has_private_cookie=false private_has_public_cookie=false
+[+ 12105ms] PRIVATE_UDF_DELETE_ATTEMPT ok=true exists_after=false
+[+ 12176ms] OVERLAY_NAVIGATE file:///D:/Code/ehone-browser-3/spikes/wv2-spike/assets/overlay.html ok=true
+[+ 12177ms] OVERLAY_CREATED hwnd=0x2D1E32 pos=(450, 305) size=640x240
+[+ 12178ms] OVERLAY_IS_TOPMOST_WINDOW yes (WS_EX_TOPMOST + HWND_TOPMOST)
+[+ 12178ms] FOCUS_BEFORE_CONTENT_MOVEFOCUS main_is_focused=Ok(false)
+[+ 12225ms] FOCUS_AFTER_CONTENT_MOVEFOCUS main_is_focused=Ok(true) foreground_hwnd=0xD31ACA foreground_is_main=true class="Tauri Window"
+[+ 12226ms] CHILD[0] hwnd=0x2313B0 class="Static" rect=(159,241,1909,1238)
+[+ 12227ms] CHILD[1] hwnd=0xB182A class="WRY_WEBVIEW" rect=(159,113,1909,1238)
+[+ 12227ms] CHILD[2] hwnd=0x7D1B26 class="Static" rect=(159,113,160,114)
+[+ 12228ms] READY_FLAG_WRITTEN
+[+ 12228ms] SETUP_OK
+[+ 12229ms] EVENT PermissionRequested: deferred answer after 1500ms -> SetState(ALLOW) ok=true SetHandled(true) ok=true Deferral.Complete() ok=true
+[+ 16313ms] EVENT DocumentTitleChanged: "S0-GEO-ALLOWED"
+[+ 32228ms] AUTO_EXIT after 20s

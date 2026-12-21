@@ -1,0 +1,7 @@
+driver: started pid=5008 exe=D:\Code\ehone-browser-3\target\debug\wv2-spike.exe
+driver: ready.flag after 12637ms
+driver: shot 01 at 15766ms
+driver: shot 02 at 17838ms
+driver: shot 03 at 20909ms
+driver: exited=True code=0 total=32591ms
+driver: files in run:

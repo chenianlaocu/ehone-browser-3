@@ -1,6 +1,13 @@
 # Ehone Browser 3.0 — Tauri 2 + WebView2
 
-状态：**S0（决策与 spike）**。S0 gate 通过前不写业务功能（S1 起才做壳/导航/数据）。
+状态：**S0（决策与 spike）— 已达成（2026-12-21）**。S0 gate 通过前不写业务功能（S1 起才做壳/导航/数据）。
+
+S0 结论（详见 docs/S0-SPIKE-REPORT.md）：
+- ADR-001 接受 **方案 B：Tauri 窗口壳 + 直接 WebView2 COM**（每个 tab 一个 CoreWebView2Controller；Tauri `unstable` child webview 不用）。
+- 目标机实测 WebView2 Runtime **159.0.4402.72**；Gate 的 min Runtime 定为 **92.0.902.49**（官方 API 引入 build 推论，低版本未实机回测）。
+- Spike 已过：主 Tauri window + 1 content controller (child HWND container) + 1 overlay popup (WS_POPUP)。
+  private UDF（独立 env，cookie 互不可见，退出删除 ok）、DownloadStarting（SetResultFilePath/SetHandled → COMPLETED 49B）、PermissionRequested deferral（1500ms 后 SetState(ALLOW) → 页面 S0-GEO-ALLOWED）。
+- 下一阶段入口 = **S1**（最小可用壳）；前置：读完 docs/ADR-001-tab-engine.md + docs/S0-SPIKE-REPORT.md 的 §7 坑清单。
 
 只读基线（未改动）：
 - `D:\Documents\Playground\ehone-browser\docs\TAURI2_WEBVIEW2_REWRITE_GUIDE.md` — 唯一施工规范
