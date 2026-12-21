@@ -2,7 +2,7 @@
 
 Remote: https://github.com/chenianlaocu/ehone-browser-3 (private)
 
-状态：**S0（决策与 spike）— 已达成（2026-12-21）**。S0 gate 通过前不写业务功能（S1 起才做壳/导航/数据）。
+状态：**S1（最小可用壳）— 已达成（2026-12-21，等 review）**。上一阶段 S0 已达成。
 
 S0 结论（详见 docs/S0-SPIKE-REPORT.md）：
 - ADR-001 接受 **方案 B：Tauri 窗口壳 + 直接 WebView2 COM**（每个 tab 一个 CoreWebView2Controller；Tauri `unstable` child webview 不用）。
@@ -41,3 +41,10 @@ D:\Code\ehone-browser-3\spikes\wv2-spike\run\spike.ps1        # 见 docs/S0-VERI
 ```
 
 证据：`spikes/wv2-spike/run/logs/spike.log`、`spikes/wv2-spike/run/screenshots/*.png`。
+
+
+## S1（当前）
+
+- React Chrome 骨架 + NewTab：src/（
+pm run build → dist/）
+- Rust: crates/ehone-core（url_input/search + 7 tests）、crates/ehone-engine（S1 TabEngine）、src-tauri/src/{state,commands,selftest}.rs`n- 验收：docs/S1-VERIFICATION.md、docs/ACCEPTANCE.md；驱动 	ests/s1/run-s1-autotest.ps1`n
