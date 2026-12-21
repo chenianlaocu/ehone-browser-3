@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>S0 overlay popup</title>
+<style>
+  html,body{margin:0;height:100%;background:#fff8e1;color:#2d2a1a;font-family:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif}
+  .box{box-sizing:border-box;height:100%;border:3px solid #ff9800;padding:12px 16px}
+  .h{font-size:18px;font-weight:700;color:#b35c00}
+  .b{font-size:12px;margin-top:4px;color:#564c2a}
+  .m{font-size:11px;margin-top:8px;color:#7a6a3a}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="h">OVERLAY POPUP — WS_POPUP + own CoreWebView2Controller</div>
+  <div class="b">This window is a separate borderless top-level window owned by the Tauri main window. It is drawn ABOVE the content controller.</div>
+  <div class="m">S0 gate: z-order proof — a fixed-position HTML popup inside the main Tauri webview could NOT do this. Overlay = independent WebView2 controller (same default env).</div>
+</div>
+<script>document.title = 'S0-OVERLAY-READY';</script>
+</body>
+</html>

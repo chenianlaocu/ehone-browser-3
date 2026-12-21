@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>S0 content controller page</title>
+<style>
+  html,body{margin:0;padding:0;font-family:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif;background:#102a43;color:#e6f0ff}
+  .wrap{padding:20px 26px}
+  h1{font-size:21px;margin:0 0 4px;color:#fff}
+  .sub{font-size:12px;color:#9fb3c8;margin-bottom:14px}
+  #status{font-size:14px;color:#ffd54f;margin:10px 0}
+  #geo{font-size:13px;color:#bcd4ee}
+  a#dl{display:inline-block;margin-top:12px;padding:6px 12px;background:#1565c0;color:#fff;border-radius:4px;text-decoration:none}
+  .k{color:#90caf9}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>EHONE S0 · CONTENT CONTROLLER</h1>
+  <div class="sub">direct CoreWebView2Controller · child HWND container · separate environment (default UDF)</div>
+  <div id="status">loading...</div>
+  <div id="geo">geo: not started</div>
+  <a id="dl" download="ehone-s0-spike-download.txt" href="#">download link — auto-clicked after load</a>
+  <p class="k">Spike order: page load → auto click download (DownloadStarting) → geolocation (PermissionRequested, deferral held 1500 ms then SetState(ALLOW))</p>
+</div>
+<script>
+(function () {
+  document.title = 'S0-CONTENT-LOADED';
+  var blob = new Blob(['EHONE S0 WebView2 DownloadStarting spike payload\n'], {type: 'text/plain'});
+  var a = document.getElementById('dl');
+  a.href = URL.createObjectURL(blob);
+  document.getElementById('status').textContent = 'loaded ' + location.href;
+
+  window.addEventListener('load', function () {
+    setTimeout(function () { try { a.click(); console.log('SPIKE-101: clicked download anchor'); } catch (e) { console.log('SPIKE-101-ERR ' + e); } }, 600);
+    setTimeout(startGeo, 1400);
+  });
+
+  function startGeo() {
+    document.getElementById('geo').textContent = 'geo: requested (waiting for PermissionRequested deferral answer)';
+    if (!navigator.geolocation) { document.getElementById('geo').textContent = 'geo: NO GEOLOCATION API'; return; }
+    navigator.geolocation.getCurrentPosition(
+      function (p) { document.getElementById('geo').textContent = 'geo: SUCCESS ' + p.coords.latitude + ',' + p.coords.longitude; document.title = 'S0-GEO-ALLOWED'; },
+      function (e) { document.getElementById('geo').textContent = 'geo: ERROR code=' + e.code + ' ' + e.message; document.title = 'S0-GEO-ERROR-' + e.code; }
+    );
+  }
+})();
+</script>
+</body>
+</html>

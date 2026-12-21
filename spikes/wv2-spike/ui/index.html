@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Ehone Browser 3.0 — S0 Spike — main Tauri webview (chrome)</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;font-family:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif;background:#cfdff5;color:#222}
+  header{box-sizing:border-box;height:128px;padding:10px 16px;background:#ffffff;border-bottom:3px solid #1565c0}
+  .t{font-size:22px;font-weight:700;letter-spacing:.2px}
+  .s{font-size:13px;color:#555;margin-top:2px}
+  .tag{display:inline-block;font-size:11px;font-weight:600;color:#fff;background:#1565c0;border-radius:3px;padding:1px 6px;margin-right:6px}
+  .note{font-size:12px;color:#666;margin-top:6px}
+</style>
+</head>
+<body>
+<header>
+  <div class="t">EHONE BROWSER 3.0 — S0 WEBVIEW2 CAPABILITY SPIKE</div>
+  <div class="s"><span class="tag">MAIN TAURI WEBVIEW</span>trusted chrome context · bundled local HTML (wry-managed WebView2) · withGlobalTauri=false · CSP default-src 'self'</div>
+  <div class="note">Below this bar: CONTENT controller = a direct CoreWebView2Controller in a child-HWND container (NOT a Tauri child webview).</div>
+  <div class="note">Floating box: OVERLAY popup = own WS_POPUP window + own CoreWebView2Controller, above content (z-order proof).</div>
+</header>
+</body>
+</html>

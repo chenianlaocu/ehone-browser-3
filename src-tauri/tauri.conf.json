@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "EhoneBrowser3",
+  "version": "0.1.0",
+  "identifier": "cn.hiluoli.ehone.browser3",
+  "build": { "frontendDist": "../src" },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Ehone Browser 3.0 — S0 空壳",
+        "width": 1200,
+        "height": 800
+      }
+    ],
+    "security": { "csp": "default-src 'self'" }
+  },
+  "bundle": { "active": false }
+}
