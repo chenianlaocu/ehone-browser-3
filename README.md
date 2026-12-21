@@ -1,5 +1,7 @@
 # Ehone Browser 3.0 — Tauri 2 + WebView2
 
+Remote: https://github.com/chenianlaocu/ehone-browser-3 (private)
+
 状态：**S0（决策与 spike）— 已达成（2026-12-21）**。S0 gate 通过前不写业务功能（S1 起才做壳/导航/数据）。
 
 S0 结论（详见 docs/S0-SPIKE-REPORT.md）：

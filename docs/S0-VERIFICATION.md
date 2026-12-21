@@ -121,3 +121,5 @@ view_image 观察：01 = 白色 chrome 顶栏 → 深蓝 content → 橙色 OVER
 
 - 仓库：本地 `D:\Code\ehone-browser-3\.git`，分支 main。
 - 提交见 `git log --oneline`。
+
+- Remote: https://github.com/chenianlaocu/ehone-browser-3 (private); branch main -> origin/main
