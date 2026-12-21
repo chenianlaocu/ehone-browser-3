@@ -21,6 +21,7 @@ function Icon({ name }: { name: 'back' | 'forward' | 'reload' | 'stop' | 'home' 
 export default function App() {
   const [snap, setSnap] = useState<BrowserSnapshot | null>(null)
   const [draft, setDraft] = useState('')
+  const [err, setErr] = useState('')
   const editing = useRef(false)
 
   useEffect(() => {
@@ -42,7 +43,7 @@ export default function App() {
 
   const commit = async (text: string) => {
     if (!text.trim()) return
-    try { await omniboxCommit(text) } catch (e) { console.error(e) }
+    try { await omniboxCommit(text); setErr('') } catch (e) { setErr(String(e)); console.error(e) }
     editing.current = false
   }
 
@@ -88,6 +89,7 @@ export default function App() {
             onFocus={(e) => { editing.current = true; e.currentTarget.select() }}
             onBlur={() => { editing.current = false }}
             onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(draft) } }}
           />
         </form>
 
@@ -97,6 +99,7 @@ export default function App() {
         <button className="eh-iconbtn" aria-label="设置" title="设置（S2+）" disabled>⚙</button>
       </div>
 
+      {err ? <div data-testid="error-bar" style={{color: 'var(--error)', fontSize: 12, padding: '2px 8px'}}>命令错误: {err}</div> : null}
       <div className="eh-content">
         {active?.kind === 'newtab' && <NewTabPage onSearch={(q) => commit(q)} />}
         {active?.kind === 'web' && <div className="eh-content-placeholder">网站内容由 WebView2 content controller 承载（child HWND 覆盖此区域）</div>}

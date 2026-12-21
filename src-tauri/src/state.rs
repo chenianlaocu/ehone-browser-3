@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -69,6 +70,50 @@ pub struct AppState {
 thread_local! {
     static STATE: RefCell<Option<AppState>> = RefCell::new(None);
     static EVENTS: RefCell<VecDeque<(u64, TabEvent)>> = RefCell::new(VecDeque::new());
+    static DEFERRED: RefCell<VecDeque<DeferredOp>> = RefCell::new(VecDeque::new());
+}
+
+enum DeferredOp {
+    CreateEngineTab { id: u64, url: String },
+}
+
+/// Schedule a WebView2 controller creation OUTSIDE the Tauri IPC callback stack.
+/// Calling wait_for_async_operation (CreateCoreWebView2Controller) re-entrantly from
+/// a WebMessageReceived handler deadlocks; a follow-up event-loop turn is the
+/// context our S1 selftest already proved.
+fn schedule_create_engine_tab(id: u64, url: &str) {
+    DEFERRED.with(|q| q.borrow_mut().push_back(DeferredOp::CreateEngineTab { id, url: url.to_string() }));
+    if let Some(a) = APP.get() {
+        let a = a.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = a.run_on_main_thread(drain_deferred);
+        });
+    }
+}
+
+pub fn drain_deferred() {
+    loop {
+        let op = DEFERRED.with(|q| q.borrow_mut().pop_front());
+        let Some(op) = op else { break };
+        match op {
+            DeferredOp::CreateEngineTab { id, url } => {
+                let _ = STATE.with(|c| {
+                    if let Ok(mut g) = c.try_borrow_mut() {
+                        if let Some(st) = g.as_mut() {
+                            if st.index_of(id).is_some() && !st.engine.has_tab(id) {
+                                if let Err(e) = st.engine.new_tab(id) { eprintln!("deferred new_tab: {e}"); }
+                                if st.active == Some(id) { st.engine.set_active(Some(id)); }
+                                let _ = st.engine.navigate(id, &url);
+                                if let Some(i) = st.index_of(id) { st.tabs[i].loading = true; }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    }
+    pump_and_emit();
 }
 
 fn on_engine_event(id: u64, ev: TabEvent) {
@@ -234,7 +279,6 @@ impl AppState {
         if let Some(u) = url {
             let id = self.next_id;
             self.next_id += 1;
-            self.engine.new_tab(id)?;
             self.tabs.push(TabRec {
                 id,
                 kind: TabKind::Web,
@@ -244,10 +288,10 @@ impl AppState {
                 can_go_back: false,
                 can_go_forward: false,
             });
-            self.engine.navigate(id, &u)?;
             if !background {
-                self.activate(id)?;
+                self.active = Some(id);
             }
+            schedule_create_engine_tab(id, &u);
             Ok(id)
         } else {
             let id = self.make_newtab();
@@ -291,12 +335,12 @@ impl AppState {
         let id = self.active.ok_or_else(|| "no active tab".to_string())?;
         let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
         if self.tabs[i].kind == TabKind::NewTab {
-            self.engine.new_tab(id)?;
             self.tabs[i].kind = TabKind::Web;
             self.tabs[i].url = url.clone();
             self.tabs[i].title = String::new();
             self.tabs[i].loading = true;
-            self.engine.set_active(Some(id));
+            schedule_create_engine_tab(id, &url);
+            return Ok(());
         }
         self.engine.navigate(id, &url)?;
         self.tabs[i].loading = true;

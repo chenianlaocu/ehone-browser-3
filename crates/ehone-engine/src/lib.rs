@@ -21,8 +21,8 @@ use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{E_POINTER, HINSTANCE, HWND, RECT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GetClientRect, SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    WINDOW_EX_STYLE, WS_CHILD, WS_CLIPCHILDREN, WS_VISIBLE,
+    CreateWindowExW, GetClientRect, SetWindowPos, ShowWindow, HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SW_HIDE, SW_SHOW, WINDOW_EX_STYLE, WS_CHILD, WS_CLIPCHILDREN, WS_VISIBLE,
 };
 
 /// Events the engine reports for a tab (all delivered on the UI thread).
@@ -181,7 +181,14 @@ impl Engine {
             top: content_top,
         };
         eng.apply_layout();
+        eng.show_container(false);
         Ok(eng)
+    }
+
+    fn show_container(&self, visible: bool) {
+        unsafe {
+            let _ = ShowWindow(self.content_hwnd, if visible { SW_SHOW } else { SW_HIDE });
+        }
     }
 
     fn apply_layout(&self) {
@@ -378,6 +385,7 @@ impl Engine {
 
     /// None = show no controller (e.g. active tab is a React NewTab page).
     pub fn set_active(&mut self, id: Option<u64>) {
+        self.show_container(id.is_some());
         for (tid, t) in self.tabs.iter() {
             let vis = Some(*tid) == id;
             unsafe {

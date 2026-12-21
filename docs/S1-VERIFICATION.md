@@ -121,3 +121,15 @@ S1_AUTOTEST_DONE
 - 未做：内部页（Settings/History/...）、autocomplete、会话、SQLite、favicon、快捷键、主题模式切换、右键菜单、真实网络网页仅 fixture 验证（bing 搜索 URL 与 file:// 页面）。
 - 已知限制：selftest 用 `EHONE_S1_AUTOTEST=1` 直接调用状态机（同一套 Rust 函数，非 UI 点击）；UI 通过 browser_snapshot invoke 已验证（截图 runtimeVersion 显示）。
 - 低版本 Runtime 仍只文档依据（S0 §8）；未在 125/150% DPI 测。
+
+
+## 实机 UI 交互回归（2026-12-21，cua 真窗口操作）
+
+通过 cua 对运行中的窗口做真实点击/输入（不是状态直调）时发现并修复 3 个 S1 bug：
+
+1. **content container 挡住 NewTab 点击**：child-HWND container 在 NewTab 时仍可见（top=88 覆盖 content），拦截了 React NewTab 的点击。修：`Engine::set_active(None)` → `ShowWindow(container, SW_HIDE)`；激活 web tab 才显示；`Engine::new` 初始隐藏。
+2. **IPC 命令里 create controller 重入死锁**：从 Tauri command（WebView2 WebMessageReceived 回调栈）直接调 `CreateCoreWebView2Controller` 的 `wait_for_async_operation` 会卡死（日志进入无返回）。修：`create_tab(Some)` / `omnibox_commit(NewTab→Web)` → `schedule_create_engine_tab`（20ms 后 `AppHandle::run_on_main_thread` 里做 new_tab+navigate）。
+3. **omnibox Enter 不提交**：加 input `onKeyDown` Enter→commit（并加 command error 显示条）。
+
+修复后重跑 `tests/s1/run-s1-autotest.ps1` 仍全过（AC01/03/04=true）。
+cua 实机点 NewTab「必应」磁贴 → 页面加载 https://cn.bing.com/（title `搜索 - Microsoft 必应`）；截图 `tests/s1/out/screenshots/s1-live-bing.png`。
