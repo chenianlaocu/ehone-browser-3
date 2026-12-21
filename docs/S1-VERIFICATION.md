@@ -141,3 +141,11 @@ cua 实机点 NewTab「必应」磁贴 → 页面加载 https://cn.bing.com/（t
 - 原因：Tauri `GetClientRect` 返回物理像素；CSS 的 88px chrome 高在 125% 缩放下 = 110 物理像素，但代码直接用 88 → 少 22px。
 - 修：`content_top_px = round(88 * window.scale_factor())` 传给 `state::init`；`on_window_event Resized` 用同一公式重算；`Engine::set_content_top`。
 - 验证：修复后 cua 点必应磁贴，地址栏完整可见（`tests/s1/out/screenshots/s1-live-bing.png`），autotest 仍全过。
+
+
+## 事件后未 emit snapshot 修复（用户反馈）
+
+- 现象：打开网页 tab 标题先显示网址，点一下 tab 才变成 title；点主页跳到了 bing 但标题和地址栏不变。
+- 原因：`on_engine_event` 只 `pump_events()` 把 TabEvent 写入 AppState，**没有 `emit_snapshot()`** → React 收不到新快照；点击 tab 触发 command → `with_state` 的 `pump_and_emit` 才把它刷出来。
+- 修：`on_engine_event` 后追加 `emit_snapshot()`（src-tauri/src/state.rs）。
+- 验证（cua）：点必应磁贴后不点 tab，tab item 直接显示「搜索 - Microsoft 必应」、地址栏 Value=https://cn.bing.com/；在微博页点「主页」后同样更新为必应（tab title/地址栏/DOM 一致）。

@@ -119,6 +119,7 @@ pub fn drain_deferred() {
 fn on_engine_event(id: u64, ev: TabEvent) {
     EVENTS.with(|q| q.borrow_mut().push_back((id, ev)));
     pump_events();
+    emit_snapshot();
 }
 
 fn pump_events() {
