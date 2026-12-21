@@ -3,3 +3,6 @@ node_modules/
 *.tmp
 spikes/wv2-spike/run/default-udf/
 spikes/wv2-spike/run/private-udf-*/
+/spikes/wv2-spike/gen/
+spikes/wv2-spike/run/logs/run-files.txt
+spikes/wv2-spike/run/ready.flag
