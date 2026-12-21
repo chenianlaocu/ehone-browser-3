@@ -1,0 +1,107 @@
+/* Chrome token layer — derived ONLY from Lframe v3.1.0 (src/styles/lframe-v3.1.0.css).
+ * We do not @import the Lframe global stylesheet into the chrome root: its global
+ * `button`/`body` rules would repaint the toolbar (guide §7.1). Only token values
+ * are mirrored here; every chrome class is prefixed --eh-* / .eh-*. */
+
+:root {
+  --primary: #1565c0;
+  --primary-hover: #0d47a1;
+  --primary-light: #80b3e5;
+  --primary-rgb: 21, 101, 192;
+  --success: #4caf50;
+  --warning: #ff9800;
+  --error: #f44336;
+  --info: #2196f3;
+  --success-rgb: 76, 175, 80;
+  --warning-rgb: 255, 152, 0;
+  --error-rgb: 244, 67, 54;
+  --info-rgb: 33, 150, 243;
+  --text: #222222;
+  --text-light: #666666;
+  --text-faint: #888888;
+  --bg: #cfdff5;
+  --surface: #ffffff;
+  --surface-muted: #f5f5f5;
+  --surface-hover: #fafafa;
+  --border: #dddddd;
+  --border-strong: #c5c5c5;
+  --radius: 4px;
+  --radius-sm: 3px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --shadow: 0 2px 4px rgba(0, 0, 0, .1);
+  --shadow-lg: 0 4px 12px rgba(0, 0, 0, .15);
+  --ease: cubic-bezier(.25, .1, .25, 1);
+  --duration-fast: .16s;
+  --duration: .25s;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* S1 chrome wrappers (guide §7.4 / Lframe v3.1.0 derived) */
+  --eh-window-bg: var(--bg);
+  --eh-chrome-bg: var(--surface);
+  --eh-chrome-border: var(--border);
+  --eh-chrome-shadow: var(--shadow);
+  --eh-radius-sm: var(--radius);
+  --eh-radius-md: var(--radius-lg);
+  --eh-radius-lg: 12px;
+  --eh-control-h: 34px;
+  --eh-control-sm: 28px;
+  --eh-toolbar-h: 48px;
+  --eh-tab-h: 34px;
+  --eh-tabstrip-h: 40px;
+  --eh-gap-1: 4px;
+  --eh-gap-2: 8px;
+  --eh-gap-3: 12px;
+  --eh-hover: color-mix(in srgb, var(--primary) 8%, transparent);
+  --eh-active: color-mix(in srgb, var(--primary) 14%, transparent);
+  --eh-focus-ring: 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent);
+  --eh-danger: var(--error);
+  --eh-success: var(--success);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --text: #e0e0e0;
+    --text-light: #aaaaaa;
+    --text-faint: #8d99a6;
+    --bg: #1a2a3d;
+    --surface: #1e2d40;
+    --surface-muted: #24364b;
+    --surface-hover: #28405a;
+    --border: #334455;
+    --border-strong: #496078;
+    --primary: #42a5f5;
+    --primary-hover: #90caf9;
+    --primary-light: #90caf9;
+    --shadow: 0 2px 6px rgba(0, 0, 0, .3);
+    --shadow-lg: 0 6px 16px rgba(0, 0, 0, .4);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --text: #e0e0e0;
+  --text-light: #aaaaaa;
+  --text-faint: #8d99a6;
+  --bg: #1a2a3d;
+  --surface: #1e2d40;
+  --surface-muted: #24364b;
+  --surface-hover: #28405a;
+  --border: #334455;
+  --border-strong: #496078;
+  --primary: #42a5f5;
+  --primary-hover: #90caf9;
+  --primary-light: #90caf9;
+  --shadow: 0 2px 6px rgba(0, 0, 0, .3);
+  --shadow-lg: 0 6px 16px rgba(0, 0, 0, .4);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] { color-scheme: light; }

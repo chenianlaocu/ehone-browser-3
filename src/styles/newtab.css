@@ -1,0 +1,14 @@
+/* S1 React NewTab page — Lframe v3.1.0 flavoured */
+.eh-newtab { height: 100%; display: flex; flex-direction: column; align-items: center; padding-top: 8vh; gap: 18px; }
+.eh-newtab-clock { font-size: 3.2rem; font-weight: 300; letter-spacing: 1px; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.eh-newtab-date { font-size: .95rem; color: var(--text-light); }
+.eh-newtab-greeting { font-size: 1.25rem; color: var(--text); }
+.eh-newtab-search { width: min(760px, 94vw); display: flex; align-items: center; gap: 8px; padding: 0 14px; height: 48px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.eh-newtab-search:focus-within { border-color: var(--primary); box-shadow: var(--eh-focus-ring); }
+.eh-newtab-search input { flex: 1; min-width: 0; border: none; outline: none; font-size: 16px; background: transparent; color: var(--text); font-family: inherit; }
+.eh-newtab-search button { border: none; background: transparent; color: var(--primary); cursor: pointer; font-size: 14px; }
+.eh-newtab-tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; width: min(760px, 94vw); }
+.eh-newtab-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px; border-radius: var(--radius-lg); color: var(--text); background: var(--surface); border: 1px solid var(--border); cursor: pointer; font-size: 12px; }
+.eh-newtab-tile:hover { box-shadow: var(--shadow); }
+.eh-newtab-tile .av { width: 40px; height: 40px; border-radius: 50%; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+.eh-newtab-foot { margin-top: auto; padding: 16px; font-size: 12px; color: var(--text-light); }

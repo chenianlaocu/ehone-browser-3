@@ -1,0 +1,40 @@
+/* Ehone Browser 3.0 — S1 chrome skeleton (Lframe v3.1.0 tokens only) */
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+body { overflow: hidden; font-family: var(--font-sans); background: var(--eh-window-bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+
+.eh-app { height: 100vh; display: flex; flex-direction: column; background: var(--eh-window-bg); }
+
+/* ---------- Tab strip: 40px ---------- */
+.eh-tabstrip { flex: 0 0 var(--eh-tabstrip-h); height: var(--eh-tabstrip-h); display: flex; align-items: flex-end; gap: 2px; padding: 0 4px; background: var(--eh-chrome-bg); border-bottom: 1px solid var(--eh-chrome-border); overflow: hidden; }
+.eh-newtab-btn { flex: 0 0 36px; width: 36px; height: 34px; margin-right: 4px; border: none; border-radius: var(--eh-radius-md); background: transparent; color: var(--text-light); font-size: 22px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.eh-newtab-btn:hover { background: var(--eh-hover); color: var(--text); }
+.eh-newtab-btn:focus-visible { outline: 2px solid var(--primary-light); outline-offset: -2px; }
+.eh-tabs { display: flex; align-items: flex-end; gap: 2px; min-width: 0; flex: 1; overflow: hidden; }
+.eh-tab { flex: 0 1 240px; min-width: 60px; height: var(--eh-tab-h); display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border: 1px solid transparent; border-bottom: none; border-radius: var(--eh-radius-md) var(--eh-radius-md) 0 0; color: var(--text-light); font-size: 13px; cursor: default; user-select: none; background: transparent; }
+.eh-tab:hover { background: var(--eh-hover); }
+.eh-tab.eh-tab-active { background: var(--surface); border-color: var(--eh-chrome-border); color: var(--text); font-weight: 600; box-shadow: 0 -1px 0 var(--primary) inset; }
+.eh-tab-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eh-tab-close { flex: 0 0 20px; width: 20px; height: 20px; border: none; border-radius: var(--radius); background: transparent; color: var(--text-light); cursor: pointer; font-size: 15px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; opacity: 0; }
+.eh-tab:hover .eh-tab-close, .eh-tab.eh-tab-active .eh-tab-close { opacity: 1; }
+.eh-tab-close:hover { background: var(--eh-active); color: var(--text); }
+.eh-runtime { margin-left: auto; padding: 0 6px 6px 6px; font-size: 10px; color: var(--text-faint); white-space: nowrap; }
+
+/* ---------- Toolbar: 48px ---------- */
+.eh-toolbar { flex: 0 0 var(--eh-toolbar-h); height: var(--eh-toolbar-h); display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--eh-chrome-bg); border-bottom: 1px solid var(--eh-chrome-border); }
+.eh-iconbtn { flex: 0 0 32px; width: 32px; height: 32px; border: none; border-radius: var(--eh-radius-md); background: transparent; color: var(--text-light); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.eh-iconbtn:hover:not(:disabled) { background: var(--eh-hover); color: var(--text); }
+.eh-iconbtn:active:not(:disabled) { background: var(--eh-active); }
+.eh-iconbtn:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 1px; }
+.eh-iconbtn:disabled { opacity: .35; cursor: default; }
+.eh-iconbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.eh-omnibox { flex: 1; min-width: 0; height: var(--eh-control-h); display: flex; align-items: center; gap: 6px; padding: 0 8px; margin: 0 4px; border: 1px solid var(--eh-chrome-border); border-radius: 10px; background: var(--surface); }
+.eh-omnibox:focus-within { border-color: var(--primary); box-shadow: var(--eh-focus-ring); }
+.eh-omni-security { flex: 0 0 18px; width: 18px; height: 18px; color: var(--text-light); display: inline-flex; align-items: center; justify-content: center; }
+.eh-omni-security svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; }
+.eh-omni-input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text); font-size: 14px; font-family: inherit; padding: 0; }
+.eh-omni-input::placeholder { color: var(--text-faint); }
+
+/* ---------- Content area (below the 88px chrome) ---------- */
+.eh-content { position: absolute; left: 0; right: 0; top: 88px; bottom: 0; overflow: auto; background: var(--bg); }
+.eh-content-placeholder { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-light); font-size: 13px; }
