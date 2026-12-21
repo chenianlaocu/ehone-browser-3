@@ -1,8 +1,12 @@
-//! ehone-core — pure domain layer for Ehone Browser 3.0 (S0 shell).
+//! ehone-core — pure domain layer for Ehone Browser 3.0.
 //!
-//! S0 gate: this crate is an empty placeholder only. No business logic yet.
-//! Rules (guide §3.4): no Tauri, no Windows, no unsafe.
+//! S1 adds the pure, testable input-resolution rules: the 7 search engines and
+//! url_input::resolve (address bar input -> URL). No Tauri/Windows/unsafe here.
 #![forbid(unsafe_code)]
 
-/// Crate marker only. S1 fills TabId/TabState/url_input/...
-pub const CRATE_STAGE: &str = "S0-shell";
+pub mod search;
+pub mod url_input;
+
+pub const CRATE_STAGE: &str = "S1";
+
+pub type TabId = u64;
