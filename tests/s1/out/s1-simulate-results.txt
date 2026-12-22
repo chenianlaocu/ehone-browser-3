@@ -1,0 +1,4 @@
+S1 AC-05 fail-closed simulation results (run-s1-autotest.ps1):
+normal              : exit 0  (driver: ALL PASS required AC=true)   AC05_NEWWINDOW_AS_TAB=true
+-Simulate ac05_missing : exit 1 (driver: FAIL problems=missing or false AC05_NEWWINDOW_AS_TAB; AC05 line count=0 (want exactly 1))
+-Simulate ac05_false   : exit 1 (driver: FAIL problems=missing or false AC05_NEWWINDOW_AS_TAB)

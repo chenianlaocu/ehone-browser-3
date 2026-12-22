@@ -248,6 +248,7 @@ pub struct LegacyReport {
     pub downloads: usize,
     pub settings: usize,
     pub session_tabs: usize,
+    pub session_imported: bool,
     pub skipped: Vec<String>,
     pub warnings: Vec<String>,
     pub errors: Vec<String>,
@@ -263,26 +264,58 @@ fn map_legacy_state(s: &str) -> &'static str {
     }
 }
 
+fn read_legacy_json(rep: &mut LegacyReport, dir: &Path, name: &str) -> Option<serde_json::Value> {
+    match std::fs::read_to_string(dir.join(name)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => { rep.errors.push(format!("{name}: read error: {e}")); None }
+        Ok(s) => match serde_json::from_str(&s) {
+            Err(e) => { rep.errors.push(format!("{name}: json error: {e}")); None }
+            Ok(v) => Some(v),
+        },
+    }
+}
 impl Store {
     pub fn import_legacy_dir(&self, dir: &Path) -> Result<LegacyReport> {
         let mut rep = LegacyReport::default();
         let tx = self.conn.unchecked_transaction()?;
-        let mut read_one = |name: &str| -> Option<serde_json::Value> {
-            match std::fs::read_to_string(dir.join(name)) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => { rep.errors.push(format!("{name}: read error: {e}")); None }
-                Ok(s) => match serde_json::from_str(&s) {
-                    Err(e) => { rep.errors.push(format!("{name}: json error: {e}")); None }
-                    Ok(v) => Some(v),
-                },
+        let bm = read_legacy_json(&mut rep, dir, "bookmarks.json");
+        if let Some(v) = bm {
+            let arr = if let Some(a) = v.as_array() { a.clone() } else { vec![v] };
+            for (i, it) in arr.iter().enumerate() {
+                let url = it.get("url").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+                if url.is_empty() { rep.skipped.push("bookmark:missing_url".into()); continue; }
+                let title = it.get("title").and_then(|x| x.as_str()).unwrap_or(&url);
+                let folder = it.get("folder").and_then(|x| x.as_str()).unwrap_or("");
+                let ts = it.get("created_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                match tx.execute("INSERT INTO bookmarks(title,url,folder,sort_order,created_at,updated_at) VALUES(?1,?2,?3,0,?4,?4) ON CONFLICT(url) DO UPDATE SET title=excluded.title, folder=excluded.folder, updated_at=excluded.updated_at", params![title,url,folder,ts]) {
+                    Ok(_) => rep.bookmarks += 1,
+                    Err(e) => rep.errors.push(format!("bookmarks[{i}] {url}: {e}")),
+                }
             }
-        };
-        // NOTE: closure borrows rep mutably; use option pushes only (no further rep borrows in body).
-        let bm = read_one("bookmarks.json"); if let Some(v) = bm { let arr = if let Some(a)=v.as_array(){a.clone()}else{vec![v]}; for it in arr { let url=it.get("url").and_then(|x|x.as_str()).unwrap_or("").trim().to_string(); if url.is_empty(){rep.skipped.push("bookmark:missing_url".into());continue;} let title=it.get("title").and_then(|x|x.as_str()).unwrap_or(&url); let folder=it.get("folder").and_then(|x|x.as_str()).unwrap_or(""); let ts=it.get("created_at").and_then(|x|x.as_i64()).unwrap_or(0); if tx.execute("INSERT INTO bookmarks(title,url,folder,sort_order,created_at,updated_at) VALUES(?1,?2,?3,0,?4,?4) ON CONFLICT(url) DO UPDATE SET title=excluded.title, folder=excluded.folder, updated_at=excluded.updated_at", params![title,url,folder,ts]).is_ok(){rep.bookmarks+=1;} } }
-        let hs = read_one("history.json"); if let Some(v) = hs { let arr = if let Some(a)=v.as_array(){a.clone()}else{vec![v]}; for it in arr { let url=it.get("url").and_then(|x|x.as_str()).unwrap_or("").trim().to_string(); if url.is_empty(){rep.skipped.push("history:missing_url".into());continue;} let title=it.get("title").and_then(|x|x.as_str()).unwrap_or(&url); let ts=it.get("timestamp").and_then(|x|x.as_i64()).unwrap_or(0); let vc=it.get("visit_count").and_then(|x|x.as_i64()).unwrap_or(1).max(1); tx.execute("INSERT INTO history(url,title,visit_count,last_visit_at) VALUES(?1,?2,?3,?4) ON CONFLICT(url) DO UPDATE SET title=excluded.title, visit_count=excluded.visit_count, last_visit_at=excluded.last_visit_at", params![url,title,vc,ts])?; let id:i64=tx.query_row("SELECT id FROM history WHERE url=?1", params![url], |r|r.get(0))?; tx.execute("INSERT INTO history_visits(history_id,visited_at) VALUES(?1,?2)", params![id,ts])?; rep.history+=1; } }
-        let dl = read_one("downloads_history.json"); if let Some(v) = dl { let arr = if let Some(a)=v.as_array(){a.clone()}else{vec![v]}; for it in arr { let url=it.get("url").and_then(|x|x.as_str()).unwrap_or("").to_string(); let path=it.get("path").and_then(|x|x.as_str()).unwrap_or("").to_string(); if url.is_empty() && path.is_empty(){rep.skipped.push("download:empty".into());continue;} let id=it.get("id").and_then(|x|x.as_str()).map(|s|s.to_string()).unwrap_or_else(||format!("legacy-{}",rep.downloads)); let title=it.get("title").and_then(|x|x.as_str()).unwrap_or(&path).to_string(); let state=map_legacy_state(it.get("state").and_then(|x|x.as_str()).unwrap_or("")).to_string(); let d=DownloadRow{id,title,url,path,managed_root:it.get("managed_root").and_then(|x|x.as_str()).unwrap_or("").to_string(),timestamp:it.get("timestamp").and_then(|x|x.as_i64()).unwrap_or(0),received:it.get("received").and_then(|x|x.as_i64()).unwrap_or(0),total:it.get("total").and_then(|x|x.as_i64()).unwrap_or(0),state,completed_at:None,error:None}; tx.execute("INSERT INTO downloads(id,title,url,path,managed_root,timestamp,received,total,state,completed_at,error) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO UPDATE SET state=excluded.state", params![d.id,d.title,d.url,d.path,d.managed_root,d.timestamp,d.received,d.total,d.state,d.completed_at,d.error])?; rep.downloads+=1; } }
-        let stv = read_one("settings.json"); if let Some(v)=stv { if let Some(obj)=v.as_object() { for (k,val) in obj { tx.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![k,val.to_string()])?; rep.settings+=1; } } }
-        let sev = read_one("session.json"); if let Some(v)=sev { let tabs=v.get("tabs").and_then(|x|x.as_array()).cloned().unwrap_or_default(); let active_orig=v.get("active").and_then(|x|x.as_i64()); let mut sts:Vec<SessionTab>=Vec::new(); let mut active_new:Option<usize>=None; for (orig,t) in tabs.iter().enumerate() { if t.get("private").and_then(|x|x.as_bool()).unwrap_or(false) { rep.skipped.push("session:private".into()); continue; } if active_orig==Some(orig as i64) { active_new=Some(sts.len()); } sts.push(SessionTab{url:t.get("url").and_then(|x|x.as_str()).unwrap_or("").to_string(),virtual_url:t.get("virtual_url").and_then(|x|x.as_str()).unwrap_or("").to_string(),active:false}); } if active_new.is_none() && !sts.is_empty() { active_new=Some(0); } if let Some(i)=active_new { sts[i].active=true; } tx.execute("DELETE FROM sessions WHERE window_id=1", []).ok(); for (i,t) in sts.iter().enumerate(){ tx.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active) VALUES(1,?1,?2,?3,?4)", params![i as i64,t.url,t.virtual_url,if t.active {1} else {0}])?; } rep.session_tabs=sts.len(); }
+        }
+        let hs = read_legacy_json(&mut rep, dir, "history.json"); if let Some(v) = hs { let arr = if let Some(a)=v.as_array(){a.clone()}else{vec![v]}; for it in arr { let url=it.get("url").and_then(|x|x.as_str()).unwrap_or("").trim().to_string(); if url.is_empty(){rep.skipped.push("history:missing_url".into());continue;} let title=it.get("title").and_then(|x|x.as_str()).unwrap_or(&url); let ts=it.get("timestamp").and_then(|x|x.as_i64()).unwrap_or(0); let vc=it.get("visit_count").and_then(|x|x.as_i64()).unwrap_or(1).max(1); tx.execute("INSERT INTO history(url,title,visit_count,last_visit_at) VALUES(?1,?2,?3,?4) ON CONFLICT(url) DO UPDATE SET title=excluded.title, visit_count=excluded.visit_count, last_visit_at=excluded.last_visit_at", params![url,title,vc,ts])?; let id:i64=tx.query_row("SELECT id FROM history WHERE url=?1", params![url], |r|r.get(0))?; tx.execute("INSERT INTO history_visits(history_id,visited_at) VALUES(?1,?2)", params![id,ts])?; rep.history+=1; } }
+        let dl = read_legacy_json(&mut rep, dir, "downloads_history.json"); if let Some(v) = dl { let arr = if let Some(a)=v.as_array(){a.clone()}else{vec![v]}; for it in arr { let url=it.get("url").and_then(|x|x.as_str()).unwrap_or("").to_string(); let path=it.get("path").and_then(|x|x.as_str()).unwrap_or("").to_string(); if url.is_empty() && path.is_empty(){rep.skipped.push("download:empty".into());continue;} let id=it.get("id").and_then(|x|x.as_str()).map(|s|s.to_string()).unwrap_or_else(||format!("legacy-{}",rep.downloads)); let title=it.get("title").and_then(|x|x.as_str()).unwrap_or(&path).to_string(); let state=map_legacy_state(it.get("state").and_then(|x|x.as_str()).unwrap_or("")).to_string(); let d=DownloadRow{id,title,url,path,managed_root:it.get("managed_root").and_then(|x|x.as_str()).unwrap_or("").to_string(),timestamp:it.get("timestamp").and_then(|x|x.as_i64()).unwrap_or(0),received:it.get("received").and_then(|x|x.as_i64()).unwrap_or(0),total:it.get("total").and_then(|x|x.as_i64()).unwrap_or(0),state,completed_at:None,error:None}; tx.execute("INSERT INTO downloads(id,title,url,path,managed_root,timestamp,received,total,state,completed_at,error) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO UPDATE SET state=excluded.state", params![d.id,d.title,d.url,d.path,d.managed_root,d.timestamp,d.received,d.total,d.state,d.completed_at,d.error])?; rep.downloads+=1; } }
+        let stv = read_legacy_json(&mut rep, dir, "settings.json"); if let Some(v)=stv { if let Some(obj)=v.as_object() { for (k,val) in obj { tx.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![k,val.to_string()])?; rep.settings+=1; } } }
+        let sev = read_legacy_json(&mut rep, dir, "session.json");
+        if let Some(v) = sev {
+            let tabs = v.get("tabs").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            let active_orig = v.get("active").and_then(|x| x.as_i64());
+            let mut sts: Vec<SessionTab> = Vec::new();
+            let mut active_new: Option<usize> = None;
+            for (orig, t) in tabs.iter().enumerate() {
+                if t.get("private").and_then(|x| x.as_bool()).unwrap_or(false) { rep.skipped.push("session:private".into()); continue; }
+                if active_orig == Some(orig as i64) { active_new = Some(sts.len()); }
+                sts.push(SessionTab { url: t.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string(), virtual_url: t.get("virtual_url").and_then(|x| x.as_str()).unwrap_or("").to_string(), active: false });
+            }
+            if active_new.is_none() && !sts.is_empty() { active_new = Some(0); }
+            if let Some(i) = active_new { sts[i].active = true; }
+            tx.execute("DELETE FROM sessions WHERE window_id=1", []).ok();
+            for (i, t) in sts.iter().enumerate() {
+                tx.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active) VALUES(1,?1,?2,?3,?4)", params![i as i64, t.url, t.virtual_url, if t.active { 1 } else { 0 }])?;
+            }
+            rep.session_tabs = sts.len();
+            rep.session_imported = true;
+        }
         let status = if rep.errors.is_empty() { "1" } else { "partial" };
         tx.execute("INSERT INTO meta(key,value) VALUES('import_v2',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![status])?;
         tx.execute("INSERT INTO meta(key,value) VALUES('import_v2_report',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![serde_json::to_string(&rep)?])?;

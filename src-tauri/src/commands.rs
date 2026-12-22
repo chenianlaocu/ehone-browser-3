@@ -56,7 +56,13 @@ pub fn nav_home() -> Result<(), String> {
 // ---------------- S2 data-layer commands ----------------
 #[tauri::command]
 pub fn internal_snapshot(page: String) -> serde_json::Value {
-    state::with_state(|s| s.internal_snapshot(&page)).unwrap_or(serde_json::Value::Null)
+    let v = state::with_state(|s| s.internal_snapshot(&page)).unwrap_or(serde_json::Value::Null);
+    // Remaining-fixes #3 fault injection (selftest only): EHONE_S2_IPC_FAULT=<page> makes that
+    // IPC route return a null payload so the S2 IPC assertion must fail.
+    if std::env::var("EHONE_S2_IPC_FAULT").ok().as_deref() == Some(page.as_str()) {
+        return serde_json::Value::Null;
+    }
+    v
 }
 
 #[tauri::command]

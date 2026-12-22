@@ -56,3 +56,7 @@ pm run build → dist/）
 - `src-tauri`：store 接入、InternalPage v1、omnibox_query、settings_set_patch、bookmark/history 命令
 - `src/pages/InternalPage.tsx`：Settings/History/Bookmarks/Downloads/Version/Pages
 - 验收：docs/S2-VERIFICATION.md（AC-06~12）；驱动 tests/s2/run-s2-autotest.ps1
+
+## 2026-12-22 S1–S2 remaining fixes
+- 7 项全修（含 150% DPI、npm run verify）→ docs/S1-S2-REMAINING-FIX-COMPLETION.md
+- 前端入口：npm run typecheck | npm run lint | npm run test | npm run verify

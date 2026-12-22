@@ -120,7 +120,7 @@ S1_AUTOTEST_DONE
 
 - 未做：内部页（Settings/History/...）、autocomplete、会话、SQLite、favicon、快捷键、主题模式切换、右键菜单、真实网络网页仅 fixture 验证（bing 搜索 URL 与 file:// 页面）。
 - 已知限制：selftest 用 `EHONE_S1_AUTOTEST=1` 直接调用状态机（同一套 Rust 函数，非 UI 点击）；UI 通过 browser_snapshot invoke 已验证（截图 runtimeVersion 显示）。
-- 低版本 Runtime 仍只文档依据（S0 §8）；125% DPI 实测发现并修复了 content top 未乘 scale_factor（页面盖住地址栏）；150% DPI 未测。
+- 低版本 Runtime 仍只文档依据（S0 §8）；125% DPI 实测发现并修复了 content top 未乘 scale_factor（页面盖住地址栏）；150% DPI 见文末 2026-12-22 补充。
 
 
 ## 实机 UI 交互回归（2026-12-21，cua 真窗口操作）
@@ -156,3 +156,11 @@ cua 实机点 NewTab「必应」磁贴 → 页面加载 https://cn.bing.com/（t
 - 现象：点击 target=_blank 链接 → WebView2 默认弹自己的新窗口（不是新 tab）。
 - 修：`Engine::new_tab` 订阅 `ICoreWebView2::add_NewWindowRequested`：读 `args.Uri()` → `args.SetHandled(true)` → `TabEvent::NewWindowRequested(url)` → `AppState::apply_event` 调 `create_tab(Some(url), false)`（同窗口新 tab，激活）；`NewWindow` 的 CoreWebView2 引用不使用（drop）。
 - 验证：`tests/s1/new-window.html`（load 后 300ms 自动点 target=_blank）→ `tests/s1/out/s1-autotest.log`: `STEP11_AFTER_NEWWINDOW tabs=5 active=Some(6) ... id=6 ... url=.../tests/s1/p1.html title="S1 TEST PAGE ONE"`；`AC05_NEWWINDOW_AS_TAB=true`。
+## 150% DPI 回归（2026-12-22 补充，remaining-fixes #6）
+
+- 系统缩放：150%（`DisplayConfigSetDeviceInfo` scaleRel=2 → `GetScaleFactorForMonitor`=150，`GetDpiForWindow`=144）。测试结束 `finally` 恢复原 scale（`scaleFactor`=125）。
+- 窗口：start window 外框 1822x1256，client 1800x1200，content child 1800x1068，topOffset=132；
+  resize → 外框 1200x800，client 1178x744，child 1178x612，topOffset=132（= client height - 132）；
+  再 resize → 外框 1000x700，client 978x644，child 978x512，topOffset=132。
+- 结论：`content_top = round(88 × 1.5) = 132` 物理像素 = 88 CSS px；内容区起点正确，不遮挡标签栏/地址栏，resize 后持续正确。`DPI150_OK=true`，exit 0。
+- 证据：`tests/s1/out/s1-dpi150-probe.log`；`tests/s1/out/screenshots/s1-dpi150-probe.png`；驱动 `tests/s1/run-s1-dpi150-probe.ps1`。

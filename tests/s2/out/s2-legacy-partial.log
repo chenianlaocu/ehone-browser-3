@@ -1,0 +1,10 @@
+S2_AUTOTEST_START mode=legacy datadir=Some("D:\\Code\\ehone-browser-3\\tests\\s2\\out\\data-legacy")
+S2_LEGACY_PARTIAL_SESSION_IMPORTED=true
+S2_LEGACY_PARTIAL_ERRORS_HAS_HISTORY=true
+S2_LEGACY_PARTIAL_SESSION_ROWS=2
+S2_LEGACY_PARTIAL_OK=true
+S2_LEGACY_PARTIAL_DONE
+S2_AUTOTEST_START mode=legacy2 datadir=Some("D:\\Code\\ehone-browser-3\\tests\\s2\\out\\data-legacy")
+S2_LEGACY_RESTORE tabs=2 active=Some(2) [id=1 kind=web page=None url="https://legacy-a.test/" title="legacy-a.test"] [id=2 kind=web page=None url="https://legacy-b.test/" title="legacy-b.test"]
+S2_LEGACY_RESTORE_OK=true
+S2_LEGACY_RESTORE_DONE

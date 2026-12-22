@@ -54,7 +54,10 @@ pub fn resolve_engine_alias(alias: &str) -> Option<&'static str> {
 }
 
 pub fn build_search_url(query: &str, engine_key: &str) -> String {
-    crate::url_input::ensure_url(query, search_template(engine_key))
+    // Remaining-fixes #1: an explicit search must always be a search (never URL-heuristicked).
+    let t = search_template(engine_key);
+    let q = crate::url_input::quote_plus(query.trim());
+    if t.contains("{}") { t.replacen("{}", &q, 1) } else { format!("{t}{q}") }
 }
 
 #[cfg(test)]
@@ -78,6 +81,13 @@ mod tests {
         assert_eq!(resolve_engine_alias("b"), Some("bing"));
         assert_eq!(resolve_engine_alias("nope"), None);
         assert_eq!(resolve_engine_alias(""), None);
+    }
+
+    #[test]
+    fn build_search_url_never_uses_url_heuristic() {
+        assert_eq!(build_search_url("foo.com", "bing"), "https://www.bing.com/search?q=foo.com");
+        assert_eq!(build_search_url("example.com/path", "ddg"), "https://duckduckgo.com/?q=example.com%2Fpath");
+        assert_eq!(build_search_url("https://example.com", "google"), "https://www.google.com/search?hl=zh-CN&q=https%3A%2F%2Fexample.com");
     }
 
     #[test]

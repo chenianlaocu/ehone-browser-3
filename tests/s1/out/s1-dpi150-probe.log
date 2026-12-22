@@ -1,0 +1,11 @@
+
+DPI150_PROBE_BEGIN origScaleRel=1
+setScaleRel=2 ret=0
+DPI150_SCALE_FACTOR=150 curScaleRel=2
+DPI150_HWND=919514 title=Ehone Browser 3.0
+DPI150_AFTER_START dpi=144 client=1800x1200 child=1800x1068 topOffset=132 winRect=1822x1256
+DPI150_AFTER_RESIZE_1 dpi=144 client=1178x744 child=1178x612 topOffset=132 winRect=1200x800 moveRet=True
+DPI150_AFTER_RESIZE_2 dpi=144 client=978x644 child=978x512 topOffset=132 winRect=1000x700 moveRet=True
+DPI150_SCREENSHOT=screenshots/s1-dpi150-probe.png
+DPI150_RESTORED curScaleRel=1 scaleFactor=125
+DPI150_OK=True

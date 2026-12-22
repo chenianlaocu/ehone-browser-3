@@ -15,3 +15,5 @@ spikes/wv2-spike/run/ready.flag
 /tests/s2/out/data/
 
 /tests/s1/out/data/
+/tests/s1/out/data-dpi150/
+/tests/s2/out/data-legacy/

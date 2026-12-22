@@ -74,3 +74,9 @@ S2_AUTOTEST_DONE_2
 | AC-10 | 重启恢复非 private session：8 tabs = 1 initial NewTab + 6 internal (settings/history/bookmarks/downloads/version/pages) + 1 web(p1)，active=web p1 | S2 autotest `AC10_SESSION_RESTORE=true tabs=8 n=1 internal=6 web=1 active_web=true` |
 | AC-11 | InternalPage 路由 v1：6 页都能打开（state）+ 通过真实 Tauri IPC `internal_snapshot` 六页 | `S2_INTERNAL_PAGES_COUNT=6`; `AC11_INTERNAL_PAGES_IPC=true` |
 | AC-12 | 1000 history 输入 <50ms | `BENCH_1000_HISTORY per_query_ms=0.089` |
+## 2026-12-22 remaining-fixes 补充（#3 #4 #5）
+
+- #3 `AC11_INTERNAL_PAGES_IPC` 改为解析 `IPC_LOG` 的 ipc6 JSON，六个页面 `settings/history/bookmarks/downloads/version/pages` 必须全为 true（`ipc6_all_ok`）；六页逐一 `-IpcFault` → phase1 FAIL exit1（`tests/s2/out/s2-ipc-fault-results.txt`）。
+- #4 legacy 部分导入：`LegacyReport.session_imported` 控制 suppress_persist；`tests/s2/run-s2-legacy-partial.ps1` → legacy PASS + legacy2 PASS，`S2_LEGACY_PARTIAL_OK=true`、`S2_LEGACY_RESTORE_OK=true`。
+- #5 legacy 书签单条 SQL 失败进 `rep.errors` 且 `import_v2=partial`（trigger 注入单测）。
+- 总表：docs/S1-S2-REMAINING-FIX-COMPLETION.md

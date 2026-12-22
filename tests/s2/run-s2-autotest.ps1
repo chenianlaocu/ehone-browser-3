@@ -1,5 +1,6 @@
 # Ehone Browser 3.0 - S2 acceptance driver (pwsh) — fail-closed (report P1-1)
-param([string]$Simulate = '')
+param([string]$Simulate = '', [string]$IpcFault = '')
+Remove-Item Env:EHONE_S1_AUTOTEST -ErrorAction SilentlyContinue
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $out = Join-Path $here 'out'
@@ -11,6 +12,7 @@ if (Test-Path $data) { Remove-Item -LiteralPath $data -Recurse -Force }
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $drv -ErrorAction SilentlyContinue
 $exe = Join-Path $here '..\..\target\debug\ehone-browser-3.exe' | Resolve-Path
+if ($IpcFault) { $env:EHONE_S2_IPC_FAULT = $IpcFault } else { Remove-Item Env:EHONE_S2_IPC_FAULT -ErrorAction SilentlyContinue }
 function Log([string]$m) { Add-Content -LiteralPath $drv -Value $m; Write-Host $m }
 
 function Run-Phase([string]$mode, [string]$doneToken, [string[]]$required) {

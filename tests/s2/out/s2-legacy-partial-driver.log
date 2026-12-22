@@ -1,0 +1,7 @@
+driver: phase legacy started pid=40828
+driver: phase legacy done-seen=True elapsed=3395ms problems=0
+driver: phase legacy PASS
+driver: phase legacy2 started pid=9488
+driver: phase legacy2 done-seen=True elapsed=3341ms problems=0
+driver: phase legacy2 PASS
+driver: LEGACY PARTIAL ALL PASS

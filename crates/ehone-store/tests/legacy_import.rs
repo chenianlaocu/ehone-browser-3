@@ -78,3 +78,36 @@ fn legacy_session_active_after_private_filter() {
         match exp { Some(e) => assert_eq!(act, vec![*e]), None => assert!(act.is_empty()) }
     }
 }
+
+#[test]
+fn legacy_partial_import_keeps_session_and_reports_error() {
+    let d = tmp_dir("partial_session");
+    std::fs::write(d.join("session.json"), r#"{"tabs":[{"url":"https://legacy-a.test"},{"url":"https://legacy-b.test"}],"active":1}"#).unwrap();
+    std::fs::write(d.join("history.json"), "{ not json !!!").unwrap();
+    let s = Store::open_in_memory().unwrap();
+    let r = s.import_legacy_dir(&d).unwrap();
+    assert!(r.errors.iter().any(|e| e.contains("history.json")));
+    assert!(r.session_imported, "session.json parsed+written must be reported even when another file is corrupt");
+    assert_eq!(r.session_tabs, 2);
+    let rows = s.session_load(1).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows[1].active);
+    assert_eq!(s.meta_get("import_v2").unwrap().as_deref(), Some("partial"));
+}
+
+#[test]
+fn legacy_bookmark_row_failure_is_reported_partial() {
+    let d = tmp_dir("bmfail");
+    std::fs::write(d.join("bookmarks.json"), r#"[{"title":"Good","url":"https://good.test"},{"title":"Bad","url":"https://bad.test"}]"#).unwrap();
+    let s = Store::open_in_memory().unwrap();
+    s.conn.execute_batch("CREATE TRIGGER fail_bad BEFORE INSERT ON bookmarks WHEN NEW.url='https://bad.test' BEGIN SELECT RAISE(ABORT,'injected bookmark write failure'); END;").unwrap();
+    let r = s.import_legacy_dir(&d).unwrap();
+    assert_eq!(r.bookmarks, 1);
+    assert!(r.errors.iter().any(|e| e.contains("bookmarks[1]") && e.contains("bad.test")), "errors={:?}", r.errors);
+    assert_eq!(s.meta_get("import_v2").unwrap().as_deref(), Some("partial"));
+    assert_eq!(s.bookmark_count().unwrap(), 1);
+    s.conn.execute_batch("DROP TRIGGER fail_bad;").unwrap();
+    let r2 = s.import_legacy_dir(&d).unwrap();
+    assert_eq!(r2.bookmarks, 2);
+    assert_eq!(s.bookmark_count().unwrap(), 2);
+}

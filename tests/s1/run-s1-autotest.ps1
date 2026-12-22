@@ -1,5 +1,6 @@
 # Ehone Browser 3.0 - S1 acceptance driver (pwsh) — fail-closed (report P1-1)
 param([string]$Simulate = '')
+Remove-Item Env:EHONE_S2_AUTOTEST -ErrorAction SilentlyContinue
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $out = Join-Path $here 'out'
@@ -54,10 +55,13 @@ while ((Get-Date) -lt $deadline) {
 Start-Sleep -Milliseconds 300
 Save-Screen (Join-Path $shots 's1-05-final.png')
 $raw = if (Test-Path $logp) { Get-Content -LiteralPath $logp -Raw } else { '' }
+if ($Simulate -eq 'ac05_missing') { $raw = (($raw -split "`n") | Where-Object { $_ -notmatch '^AC05_NEWWINDOW_AS_TAB=' }) -join "`n" }
+if ($Simulate -eq 'ac05_false') { $raw = $raw -replace 'AC05_NEWWINDOW_AS_TAB=true', 'AC05_NEWWINDOW_AS_TAB=false' }
 $problems = New-Object System.Collections.Generic.List[string]
 if (-not (Has 'S1_AUTOTEST_DONE')) { $problems.Add('missing S1_AUTOTEST_DONE') }
-$required = @('AC01_FIVE_TABS','AC02_TAB_SWITCH','AC03_ADDRESS_SEARCH','AC04_BACK_TO_P1','AC04_FORWARD_TO_P2','AC04_RELOAD_OK','AC01_CLOSE_COUNT_OK')
+$required = @('AC01_FIVE_TABS','AC02_TAB_SWITCH','AC03_ADDRESS_SEARCH','AC04_BACK_TO_P1','AC04_FORWARD_TO_P2','AC04_RELOAD_OK','AC01_CLOSE_COUNT_OK','AC05_NEWWINDOW_AS_TAB')
 foreach ($k in $required) { if ($raw -notmatch ("(?m)^" + [regex]::Escape($k) + "=true(\s|$)")) { $problems.Add("missing or false $k") } }
+$ac05lines = @(($raw -split "`n") | Where-Object { $_ -match '^AC05_NEWWINDOW_AS_TAB=' }); if ($ac05lines.Count -ne 1) { $problems.Add("AC05 line count=$($ac05lines.Count) (want exactly 1)") }
 if ($Simulate -eq 'false_ac') { $problems.Add('SIMULATED false AC01_FIVE_TABS') }
 if ($Simulate -eq 'missing_done') { $problems.Add('SIMULATED missing S1_AUTOTEST_DONE') }
 if ($p.HasExited -and -not (Has 'S1_AUTOTEST_DONE')) { $problems.Add("process exited early code=$($p.ExitCode)") }

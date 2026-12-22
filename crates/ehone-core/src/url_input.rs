@@ -118,7 +118,7 @@ pub fn resolve(text: &str, default_engine_key: &str) -> String {
         if query.is_empty() {
             return String::new();
         }
-        return ensure_url(&query, search::search_template(&key));
+        return search::build_search_url(&query, &key);
     }
     if !raw.contains(' ') && (raw.starts_with("localhost") || raw.starts_with("127.")) {
         return format!("http://{}", raw);
@@ -169,6 +169,13 @@ mod tests {
         assert_eq!(parse_engine_override("plain"), None);
     }
 
+    #[test]
+    fn explicit_search_override_never_url_heuristic() {
+        assert_eq!(resolve("@ddg foo.com", "bing"), "https://duckduckgo.com/?q=foo.com");
+        assert_eq!(resolve("@bing example.com/path", "ddg"), "https://www.bing.com/search?q=example.com%2Fpath");
+        assert_eq!(resolve("@ddg https://example.com", "bing"), "https://duckduckgo.com/?q=https%3A%2F%2Fexample.com");
+        assert_eq!(resolve("example.com", "bing"), "https://example.com");
+    }
     #[test]
     fn defaults_and_quoting() {
         assert_eq!(quote_plus("hello world"), "hello+world");

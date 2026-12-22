@@ -30,3 +30,5 @@
 
 ## 仍存（P3）
 - 150% DPI 未测；无 npm test/lint 脚本。
+
+2026-12-22: remaining-fixes-report 7 项已修 → docs/S1-S2-REMAINING-FIX-COMPLETION.md

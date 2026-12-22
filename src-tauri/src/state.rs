@@ -95,14 +95,20 @@ pub fn drain_deferred() {
         let op = DEFERRED.with(|q| q.borrow_mut().pop_front());
         let Some(op) = op else { break };
         match op { DeferredOp::CreateEngineTab { id, url } => {
-            let _ = STATE.with(|c| { if let Ok(mut g) = c.try_borrow_mut() { if let Some(st) = g.as_mut() {
+            // Do NOT hold the STATE RefCell borrow while Engine::new_tab runs: WebView2
+            // controller creation pumps the message loop, so a re-entrant Tauri command
+            // (e.g. internal_snapshot from the selftest JS loop) hits `RefCell already borrowed`.
+            // Take the state out for this section; re-entrant with_state() then returns None.
+            let st = STATE.with(|c| c.borrow_mut().take());
+            if let Some(mut st) = st {
                 if st.index_of(id).is_some() && !st.engine.has_tab(id) {
                     if let Err(e) = st.engine.new_tab(id) { eprintln!("deferred new_tab: {e}"); }
                     if st.active == Some(id) { st.engine.set_active(Some(id)); }
                     let _ = st.engine.navigate(id, &url);
                     if let Some(i) = st.index_of(id) { st.tabs[i].loading = true; }
                 }
-            }}});
+                STATE.with(|c| *c.borrow_mut() = Some(st));
+            }
         }}
     }
     pump_and_emit();
@@ -397,15 +403,21 @@ impl AppState {
     pub fn legacy_import(&mut self, dir: &str) -> Result<Value, String> {
         let rep = self.store.import_legacy_dir(Path::new(dir)).map_err(|e| e.to_string())?;
         let v = serde_json::to_value(rep).unwrap_or(Value::Null);
-        let ok = v.get("errors").and_then(|x| x.as_array()).map(|a| a.is_empty()).unwrap_or(true);
-        if ok { self.suppress_persist = true; } // do not overwrite imported session with old in-memory tabs
+        // Remaining-fixes #4: suppress old-session persistence based on whether session.json was
+        // parsed and written, not on whether any other legacy file reported an error.
+        if v.get("session_imported").and_then(|x| x.as_bool()).unwrap_or(false) {
+            self.suppress_persist = true; // do not overwrite imported session with old in-memory tabs
+        }
         self.refresh_autocomplete();
         Ok(v)
     }
 }
 
 pub fn with_state<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
-    let out = STATE.with(|c| { let mut guard = c.borrow_mut(); guard.as_mut().map(f) });
+    let out = STATE.with(|c| match c.try_borrow_mut() {
+        Ok(mut guard) => guard.as_mut().map(f),
+        Err(_) => None,
+    });
     pump_and_emit();
     out
 }

@@ -1,0 +1,7 @@
+S2 IPC fault injection results (EHONE_S2_IPC_FAULT=<page>):
+IPC_FAULT=settings exit=1 :: driver: FAIL phase 1 : missing or false AC11_INTERNAL_PAGES_IPC
+IPC_FAULT=history exit=1 :: driver: FAIL phase 1 : missing or false AC11_INTERNAL_PAGES_IPC
+IPC_FAULT=bookmarks exit=1 :: driver: FAIL phase 1 : missing or false AC11_INTERNAL_PAGES_IPC
+IPC_FAULT=downloads exit=1 :: driver: FAIL phase 1 : missing or false AC11_INTERNAL_PAGES_IPC
+IPC_FAULT=version exit=1 :: driver: FAIL phase 1 : missing or false AC11_INTERNAL_PAGES_IPC
+IPC_FAULT=pages exit=1 :: driver: FAIL phase 1 : missing or false AC11_INTERNAL_PAGES_IPC

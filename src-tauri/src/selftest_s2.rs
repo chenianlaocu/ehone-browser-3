@@ -16,6 +16,19 @@ fn log_line(msg: &str) {
     println!("{}", msg);
 }
 pub fn ipc_log(value: &str) { log_line(&format!("IPC_LOG {}", value)); }
+/// Remaining-fixes #3: parse the IPC_LOG ipc6 record and require ALL SIX page results to be
+/// literally true. Missing fields, non-bool, parse failures -> false (fail closed).
+fn ipc6_all_ok(raw: &str) -> bool {
+    const PAGES: [&str; 6] = ["settings", "history", "bookmarks", "downloads", "version", "pages"];
+    for line in raw.lines() {
+        let Some(rest) = line.trim().strip_prefix("IPC_LOG ") else { continue };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(rest) else { continue };
+        if v.get("kind").and_then(|x| x.as_str()) != Some("ipc6") { continue; }
+        let Some(res) = v.get("res").and_then(|x| x.as_object()) else { return false };
+        return PAGES.iter().all(|p| res.get(*p).and_then(|x| x.as_bool()) == Some(true));
+    }
+    false
+}
 fn summary(tag: &str, s: &state::BrowserSnapshot) -> String {
     let parts: Vec<String> = s.tabs.iter().map(|t| format!("[id={} kind={} page={:?} url={:?} title={:?}]", t.id, t.kind, t.page, t.url, t.title)).collect();
     format!("{} tabs={} active={:?} {}", tag, s.tabs.len(), s.active, parts.join(" "))
@@ -32,13 +45,48 @@ fn counts(s: &state::BrowserSnapshot) -> (usize, usize, usize) {
 
 pub fn maybe_start(app: AppHandle) {
     let mode = std::env::var("EHONE_S2_AUTOTEST").unwrap_or_default();
-    if mode != "1" && mode != "2" { return; }
-    if mode == "1" { let _ = fs::write(log_path(), ""); }
+    if mode != "1" && mode != "2" && mode != "legacy" && mode != "legacy2" { return; }
+    if mode == "1" || mode == "legacy" { let _ = fs::write(log_path(), ""); }
     log_line(&format!("S2_AUTOTEST_START mode={mode} datadir={:?}", std::env::var("EHONE_DATA_DIR").ok()));
 
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(2500));
-        if mode == "1" {
+        if mode == "legacy" {
+            let a = app.clone();
+            let _ = a.run_on_main_thread(move || {
+                let d = std::env::temp_dir().join(format!("ehone-s2-legacy-partial-{}", std::process::id()));
+                let _ = fs::remove_dir_all(&d);
+                let _ = fs::create_dir_all(&d);
+                let _ = fs::write(d.join("session.json"), r#"{"tabs":[{"url":"https://legacy-a.test"},{"url":"https://legacy-b.test"}],"active":1}"#);
+                let _ = fs::write(d.join("history.json"), "{ not json !!!");
+                let out = state::with_state(|s| {
+                    let rep = s.legacy_import(&d.to_string_lossy()).unwrap_or(serde_json::Value::Null);
+                    let rows = s.store.session_load(1).unwrap_or_default().len();
+                    (rep, rows)
+                });
+                let (rep, rows) = out.unwrap_or((serde_json::Value::Null, 0));
+                let sess_imp = rep.get("session_imported").and_then(|x| x.as_bool()).unwrap_or(false);
+                let errs = rep.get("errors").and_then(|x| x.as_array()).map(|a| a.iter().any(|e| e.as_str().unwrap_or("").contains("history.json"))).unwrap_or(false);
+                let stabs = rep.get("session_tabs").and_then(|x| x.as_u64()).unwrap_or(0);
+                log_line(&format!("S2_LEGACY_PARTIAL_SESSION_IMPORTED={}", sess_imp));
+                log_line(&format!("S2_LEGACY_PARTIAL_ERRORS_HAS_HISTORY={}", errs));
+                log_line(&format!("S2_LEGACY_PARTIAL_SESSION_ROWS={}", rows));
+                log_line(&format!("S2_LEGACY_PARTIAL_OK={}", sess_imp && errs && rows == 2 && stabs == 2));
+                log_line("S2_LEGACY_PARTIAL_DONE");
+            });
+            return;
+        }
+        if mode == "legacy2" {
+            let a = app.clone();
+            let _ = a.run_on_main_thread(move || {
+                let s = state::snapshot();
+                log_line(&summary("S2_LEGACY_RESTORE", &s));
+                let ok = s.tabs.len() == 2 && s.tabs.iter().all(|t| t.kind == "web") && s.active == Some(2);
+                log_line(&format!("S2_LEGACY_RESTORE_OK={}", ok));
+                log_line("S2_LEGACY_RESTORE_DONE");
+            });
+            return;
+        }        if mode == "1" {
             let a = app.clone();
             let aw = app.clone();
             let _ = a.run_on_main_thread(move || {
@@ -81,7 +129,8 @@ pub fn maybe_start(app: AppHandle) {
                 if let Some(w) = aw.get_webview_window("main") {
                     let js = r#"(async () => {
                       const pages = ['settings','history','bookmarks','downloads','version','pages']; let res = {};
-                      for (const p of pages) { try { const x = await window.__TAURI_INTERNALS__.invoke('internal_snapshot', {page: p}); res[p] = !!(x && x.page === p); } catch(e) { res[p] = false; } }
+                      const call = async (p) => { try { const x = await window.__TAURI_INTERNALS__.invoke('internal_snapshot', {page: p}); return !!(x && x.page === p); } catch(e) { return false; } };
+                      for (const p of pages) { let ok = await call(p); if (!ok) { await new Promise(r => setTimeout(r, 200)); ok = await call(p); } res[p] = ok; }
                       await window.__TAURI_INTERNALS__.invoke('s2_selftest_ipc_log', {value: JSON.stringify({kind:'ipc6', res})});
                     })()"#;
                     let _ = w.eval(js);
@@ -90,7 +139,7 @@ pub fn maybe_start(app: AppHandle) {
 
             std::thread::sleep(Duration::from_millis(1200));
             let raw = fs::read_to_string(log_path()).unwrap_or_default();
-            let ipc_ok = raw.contains("\"kind\":\"ipc6\"") && !raw.contains("\"res\":{\"settings\":false");
+            let ipc_ok = ipc6_all_ok(&raw);
             log_line(&format!("AC11_INTERNAL_PAGES_IPC={}", ipc_ok));
 
             let a2 = app.clone();
@@ -122,4 +171,24 @@ pub fn maybe_start(app: AppHandle) {
             });
         }
     });
+}
+#[cfg(test)]
+mod tests {
+    use super::ipc6_all_ok;
+    const GOOD: &str = r#"IPC_LOG {"kind":"ipc6","res":{"settings":true,"history":true,"bookmarks":true,"downloads":true,"version":true,"pages":true}}"#;
+
+    #[test]
+    fn ipc6_all_ok_requires_all_six_true() {
+        assert!(ipc6_all_ok(GOOD));
+        for p in ["settings", "history", "bookmarks", "downloads", "version", "pages"] {
+            let bad = GOOD.replace(&format!("\"{p}\":true"), &format!("\"{p}\":false"));
+            assert!(!ipc6_all_ok(&bad), "page {p}=false must fail");
+            let mut v: serde_json::Value = serde_json::from_str(GOOD.strip_prefix("IPC_LOG ").unwrap()).unwrap();
+            v["res"].as_object_mut().unwrap().remove(p);
+            assert!(!ipc6_all_ok(&format!("IPC_LOG {}", serde_json::to_string(&v).unwrap())), "page {p} missing must fail");
+        }
+        assert!(!ipc6_all_ok("IPC_LOG not json"));
+        assert!(!ipc6_all_ok(""));
+        assert!(!ipc6_all_ok("IPC_LOG {\"kind\":\"other\",\"res\":{}}"));
+    }
 }
