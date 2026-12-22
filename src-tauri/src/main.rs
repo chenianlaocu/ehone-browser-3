@@ -6,6 +6,7 @@
 
 mod commands;
 mod selftest;
+mod selftest_s2;
 mod state;
 
 use tauri::Manager;
@@ -23,6 +24,15 @@ fn main() {
             commands::nav_reload,
             commands::nav_stop,
             commands::nav_home,
+            commands::internal_snapshot,
+            commands::omnibox_query,
+            commands::settings_set_patch,
+            commands::legacy_import,
+            commands::bookmark_add,
+            commands::bookmark_delete,
+            commands::history_delete,
+            commands::history_clear,
+            commands::open_internal,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");
@@ -31,6 +41,7 @@ fn main() {
             let content_top_px = (state::CONTENT_TOP_CSS * scale).round() as i32;
             state::init(app.handle().clone(), hwnd.0 as isize, content_top_px).expect("state init");
             selftest::maybe_start(app.handle().clone());
+            selftest_s2::maybe_start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

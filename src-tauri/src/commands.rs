@@ -52,3 +52,50 @@ pub fn nav_stop(id: u64) -> Result<(), String> {
 pub fn nav_home() -> Result<(), String> {
     state::with_state(|s| s.nav_home()).unwrap_or_else(|| Err("state not initialised".into()))
 }
+
+// ---------------- S2 data-layer commands ----------------
+#[tauri::command]
+pub fn internal_snapshot(page: String) -> serde_json::Value {
+    state::with_state(|s| s.internal_snapshot(&page)).unwrap_or(serde_json::Value::Null)
+}
+
+#[tauri::command]
+pub fn omnibox_query(text: String, rid: i64) -> serde_json::Value {
+    let items = state::with_state(|s| s.omnibox_query(&text)).unwrap_or_default();
+    serde_json::json!({"rid": rid, "items": items})
+}
+
+#[tauri::command]
+pub fn settings_set_patch(patch: serde_json::Value) -> Result<serde_json::Value, String> {
+    state::with_state(|s| s.settings_set_patch(patch)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+#[tauri::command]
+pub fn legacy_import(dir: String) -> Result<serde_json::Value, String> {
+    state::with_state(|s| s.legacy_import(&dir)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+#[tauri::command]
+pub fn bookmark_add(title: String, url: String, folder: Option<String>) -> Result<i64, String> {
+    state::with_state(|s| s.store.bookmark_add(&title, &url, folder.as_deref().unwrap_or(""), 0).map_err(|e| e.to_string())).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+#[tauri::command]
+pub fn bookmark_delete(id: i64) -> Result<usize, String> {
+    state::with_state(|s| s.store.bookmark_delete(id).map_err(|e| e.to_string())).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+#[tauri::command]
+pub fn history_delete(id: i64) -> Result<usize, String> {
+    state::with_state(|s| s.store.history_delete(id).map_err(|e| e.to_string())).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+#[tauri::command]
+pub fn history_clear() -> Result<usize, String> {
+    state::with_state(|s| s.store.history_clear().map_err(|e| e.to_string())).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+#[tauri::command]
+pub fn open_internal(page: String, background: Option<bool>) -> Result<u64, String> {
+    state::with_state(|s| s.open_internal(&page, background.unwrap_or(false))).unwrap_or_else(|| Err("state not initialised".into()))
+}
