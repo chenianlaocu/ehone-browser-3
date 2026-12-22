@@ -14,7 +14,7 @@ Intro 4 步；字号/自定义字体可选。**AC-13~20（本阶段定义）全�
 | AC-16 | 11 个可配置 shortcuts + 冲突检测 + 自定义生效 | `S3_AC16_AC=true`（defaults/conflict/custom） |
 | AC-17 | find count/case/wrap；zoom default1.05 → ×1.1 → clamp2.5 → reset1.0；fullscreen | `S3_AC17_AC=true` |
 | AC-18 | 主题 4 模式（system/light/dark/schedule）+ 20:00–07:00 跨午夜 + snapshot theme | `S3_AC18_AC=true`, `S3_AC18_SNAPSHOT_THEME_DARK=true` |
-| AC-19 | Intro 4 步（1→2→3→3）+ intro_completed | `S3_AC19_AC=true` |
+| AC-19 | Intro 4 步功能向导：欢迎→主题(4 选)→搜索引擎(7 选)→恢复会话/保存 Cookie + 跳过 + intro_completed + 设置页重新开始 | `S3_AC19_STEP/COMPLETE/APPLY/RESTART=true`，`S3_AC19_AC=true` |
 | AC-20 | 字号 font_size（clamp10–24）+ custom_font_family | `S3_AC20_AC=true` |
 
 ## 实装文件
@@ -59,4 +59,10 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - Find 的计数/回绕是 ehone-core 纯函数 + FindBar UI；WebView2 `window.find` 原生高亮未接线（S4）。
 - 快捷键的 keydown 在 App 主窗内生效；网页内 `AcceleratorKeyPressed` 仍待 S4。
 - S3 验证为 state-level selftest + 主窗口截图/单测；未做 1024×700/1440×900/1920×1080 三档视觉全覆盖。
-- Intro 只实现 4 步 modal 骨架（文案/步骤切换），未做首次引导完整插画。
+- Intro：S3 实装 4 步**功能**向导（欢迎 → 主题 → 搜索引擎 → 恢复会话/保存 Cookie）；有「跳过」；`intro_apply` 写 4 个设置 + `intro_completed`；设置页「重新开始引导」→ `restart_intro`。无插画级 polish。
+
+## 2026-12-22 追加修复：Intro 只有骨架 + 遮罩盖地址栏
+- 用户反馈：旧 default 数据（16 tabs，含 active web tab）启动时，intro_completed 默认 false → IntroWizard 出现；但 .eh-intro-mask 在主 webview 的 chrome 区域可见，主 modal 被独立 content child HWND 盖住 → 看起来地址栏被灰色遮罩挡一截。
+- 根因：child content controller 在独立 HWND，高于主 Tauri webview 的 DOM 叠层。
+- 修：新增 set_content_hidden（App introOpen 时调用：engine.set_active(None)，保持 state.active）；关 modal/完成/跳过时恢复。并重写 IntroWizard 为 4 步功能向（theme/search_engine/restore_last_session/save_cookies → intro_apply；跳过；设置页 button restart_intro）。
+- 验证：vitest 8 passed（新增 Intro 功能 + set_content_hidden test）；S3 selftest AC19_APPLY/RESTART=true → AC19_AC=true；旧数据副本启动截图 outputs/screenshots/s3-olddata-afterfix.png 可见完整 1/4 向导。

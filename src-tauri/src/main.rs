@@ -52,6 +52,10 @@ fn main() {
             commands::intro_next,
             commands::intro_complete,
             commands::window_toggle_fullscreen,
+            commands::set_content_hidden,
+            commands::intro_apply,
+            commands::restart_intro,
+            commands::search_engines,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");

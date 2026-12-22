@@ -6,8 +6,8 @@ import {
   tabsActivate, tabsClose, tabsCreate, openInternal,
   tabsSetPinned, tabsToggleMute, tabsDuplicate, tabsReopenClosed, tabsReorder,
   zoomStep, zoomReset, bookmarkBarItems, bookmarkToggleCurrent, contextMenuModel,
-  shortcutsEffective, introNext, introComplete, windowToggleFullscreen,
-  settingsSetPatch,
+  shortcutsEffective, windowToggleFullscreen,
+  settingsSetPatch, setContentHidden, introApply, searchEngines,
 } from './ipc/commands'
 import { NewTabPage } from './pages/NewTab'
 import { InternalPage } from './pages/InternalPage'
@@ -45,24 +45,46 @@ function countText(text: string, q: string): number {
   return n
 }
 
-const INTRO_STEPS = ['欢迎使用 Ehone Browser 3.0', '地址栏搜索与 7 个搜索引擎', '标签页与快捷键', '隐私与数据都在本地']
-function IntroWizard({ onDone }: { onDone: () => void }) {
+const DEFAULT_ENGINES = [
+  { key: 'bing', name: '必应' }, { key: 'baidu', name: '百度' }, { key: 'google', name: '谷歌' },
+  { key: '360', name: '360 搜索' }, { key: 'sogou', name: '搜狗' }, { key: 'ddg', name: 'DuckDuckGo' }, { key: 'yandex', name: 'Yandex' },
+]
+function IntroWizard({ settings, engines, onDone }: { settings: Record<string, any>; engines: { key: string; name: string }[]; onDone: () => void }) {
   const [step, setStep] = useState(0)
-  const next = async () => {
-    await introNext()
-    if (step >= 3) { await introComplete(); onDone(); setStep(0) } else setStep(step + 1)
+  const [themeMode, setThemeMode] = useState(String(settings.theme_mode ?? 'system'))
+  const [engine, setEngine] = useState(String(settings.search_engine ?? 'bing'))
+  const [restore, setRestore] = useState(settings.restore_last_session !== false)
+  const [cookies, setCookies] = useState(settings.save_cookies !== false)
+  const opts = engines.length ? engines : DEFAULT_ENGINES
+  const finish = async () => {
+    await introApply({ theme_mode: themeMode, search_engine: engine, restore_last_session: restore, save_cookies: cookies })
+    onDone()
   }
+  const skip = async () => { await introApply({}); onDone() }
   return <div className="eh-intro-mask" data-testid="intro-wizard">
     <div className="eh-intro">
       <div className="eh-intro-step" data-testid="intro-step">{step + 1} / 4</div>
-      <h2>{INTRO_STEPS[step]}</h2>
-      <p>第 {step + 1} 步，共 4 步。</p>
-      <button data-testid="intro-next" onClick={() => void next()}>{step >= 3 ? '开始使用' : '下一步'}</button>
-      {step > 0 && <button onClick={() => setStep(step - 1)}>上一步</button>}
+      {step === 0 && <><h2>欢迎使用 Ehone Browser 3.0</h2><p>接下来我们将进行简单设置，让浏览体验更顺手。</p></>}
+      {step === 1 && <><h2>选择主题模式</h2>
+        <select data-testid="intro-theme" value={themeMode} onChange={(e) => setThemeMode(e.target.value)}>
+          <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
+        </select></>}
+      {step === 2 && <><h2>选择默认搜索引擎</h2>
+        <select data-testid="intro-engine" value={engine} onChange={(e) => setEngine(e.target.value)}>
+          {opts.map((e) => <option key={e.key} value={e.key}>{e.name}</option>)}
+        </select></>}
+      {step === 3 && <><h2>会话与隐私</h2>
+        <label><input type="checkbox" data-testid="intro-restore" checked={restore} onChange={(e) => setRestore(e.target.checked)} /> 启动时恢复上次会话</label>
+        <label><input type="checkbox" data-testid="intro-save-cookies" checked={cookies} onChange={(e) => setCookies(e.target.checked)} /> 保存登录状态（本地 Cookie 持久化）</label></>}
+      <div className="eh-intro-nav">
+        {step > 0 && <button data-testid="intro-prev" onClick={() => setStep(step - 1)}>上一步</button>}
+        {step < 3 && <button data-testid="intro-next" onClick={() => setStep(step + 1)}>下一步</button>}
+        {step === 3 && <button data-testid="intro-finish" onClick={() => void finish()}>完成</button>}
+        <button data-testid="intro-skip" onClick={() => void skip()}>跳过</button>
+      </div>
     </div>
   </div>
 }
-
 export default function App() {
   const [snap, setSnap] = useState<BrowserSnapshot | null>(null)
   const [draft, setDraft] = useState('')
@@ -75,7 +97,7 @@ export default function App() {
   const [findText, setFindText] = useState('')
   const [findCount, setFindCount] = useState(0)
   const [shortcutMap, setShortcutMap] = useState<Record<string, string>>({})
-  const [introHidden, setIntroHidden] = useState(false)
+  const [engines, setEngines] = useState<{ key: string; name: string }[]>([])
   const editing = useRef(false)
   const omniboxRef = useRef<HTMLInputElement | null>(null)
 
@@ -95,6 +117,7 @@ export default function App() {
   const active = useMemo(() => tabs.find((t) => t.id === snap?.active) ?? null, [tabs, snap?.active])
   const settings = (snap?.settings ?? {}) as Record<string, any>
   const showBookmarkBar = settings.show_bookmark_bar !== false
+  const introOpen = !!snap && settings.intro_completed === false
   const shortcuts = useMemo(() => ({ ...DEFAULT_SHORTCUTS, ...(shortcutMap || {}) }), [shortcutMap])
 
   useEffect(() => { if (!editing.current) setDraft(active?.kind === 'web' ? active.url : '') }, [active?.id, active?.kind, active?.url])
@@ -107,6 +130,9 @@ export default function App() {
 
   useEffect(() => { if (showBookmarkBar) { bookmarkBarItems(60).then((x) => setBm(Array.isArray(x) ? x : [])).catch(() => {}) } else setBm([]) }, [showBookmarkBar, snap?.tabs.length])
   useEffect(() => { shortcutsEffective().then((x) => { if (x && typeof x === 'object' && !Array.isArray(x)) setShortcutMap(x as Record<string, string>) }).catch(() => {}) }, [])
+  useEffect(() => { searchEngines().then((x) => setEngines(Array.isArray(x) ? x : [])).catch(() => {}) }, [])
+  useEffect(() => { if (!snap) return; void setContentHidden(introOpen).catch((e) => console.error(e)) }, [introOpen, snap])
+
 
   const run = async (f: () => Promise<unknown>) => {
     if (busy) return
@@ -241,7 +267,7 @@ export default function App() {
         ))}
       </div>)}
 
-      {snap && settings.intro_completed === false && !introHidden && <IntroWizard onDone={() => setIntroHidden(true)} />}
+      {introOpen && <IntroWizard settings={settings} engines={engines} onDone={() => {}} />}
     </div>
   )
 }

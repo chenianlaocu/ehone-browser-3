@@ -6,13 +6,14 @@ type AnyFn = (...args: any[]) => any
 
 const h = vi.hoisted(() => ({
   calls: [] as string[],
+  last: null as any,
   invokeHandler: null as AnyFn | null,
   listenHandler: null as AnyFn | null,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args?: any) => {
-    h.calls.push('invoke:' + cmd)
+    h.calls.push('invoke:' + cmd); h.last = { cmd, args }
     return h.invokeHandler ? h.invokeHandler(cmd, args) : Promise.reject(new Error('no handler'))
   },
 }))
@@ -133,5 +134,30 @@ describe('S3 Chrome completeness UI', () => {
     await waitFor(() => expect(screen.getByTestId('context-menu')).toBeTruthy())
     fireEvent.click(screen.getByText('固定/取消固定'))
     await waitFor(() => expect(h.calls).toContain('invoke:tabs_set_pinned'))
+  })
+})
+describe('S3 Intro wizard', () => {
+  it('is functional: 4 pages, theme/engine/restore/cookies values, finish calls intro_apply and content is hidden', async () => {
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => {
+      if (cmd === 'browser_snapshot') return snap([tab(1)], 1, { intro_completed: false })
+      if (cmd === 'search_engines') return [{ key: 'bing', name: '必应' }, { key: 'baidu', name: '百度' }]
+      if (cmd === 'set_content_hidden') return true
+      if (cmd === 'intro_apply') return {}
+      return undefined
+    }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('intro-wizard')).toBeTruthy())
+    expect(h.calls).toContain('invoke:set_content_hidden')
+    fireEvent.click(screen.getByTestId('intro-next'))
+    expect(screen.getByTestId('intro-step').textContent).toContain('2 / 4')
+    fireEvent.change(screen.getByTestId('intro-theme'), { target: { value: 'dark' } })
+    fireEvent.click(screen.getByTestId('intro-next'))
+    fireEvent.change(screen.getByTestId('intro-engine'), { target: { value: 'baidu' } })
+    fireEvent.click(screen.getByTestId('intro-next'))
+    fireEvent.click(screen.getByTestId('intro-restore'))
+    fireEvent.click(screen.getByTestId('intro-finish'))
+    await waitFor(() => expect(h.calls).toContain('invoke:intro_apply'))
+    expect(h.last).toEqual({ cmd: 'intro_apply', args: { payload: { theme_mode: 'dark', search_engine: 'baidu', restore_last_session: false, save_cookies: true } } })
   })
 })

@@ -48,7 +48,7 @@ S2 已完成（见 docs/S2-VERIFICATION.md）；S3 已完成（见 docs/S3-VERIF
 | F38 | 自定义字体 | S3: font_size/custom_font_family settings + CSS var `S3_AC20_AC=true` | 部分（S3 settings） |
 | F39 | 设置页 | S2: Settings InternalPage v1（只读） | 通过（S2 v1） |
 | F40 | 快捷键 | S3: shortcuts.rs 11 defaults + conflict `S3_AC16_AC=true` | 通过（S3 core） |
-| F41 | 首次引导 | S3: intro 4 步 state + modal `S3_AC19_AC=true` | 通过（S3 骨架） |
+| F41 | 首次引导 | S3: 4步功能向导 + intro_apply/restart `S3_AC19_AC=true` | 通过（S3 功能） |
 | F42 | 检查更新 | — | 未开始 |
 | F43 | 其他 | — | 未开始 |
 

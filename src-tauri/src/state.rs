@@ -96,6 +96,7 @@ pub struct AppState {
     pub fullscreen: bool,
     pub intro_step: u32,
     scale: f64,
+    content_hidden: bool,
 }
 
 thread_local! {
@@ -260,7 +261,7 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     let active = active_id.or(Some(tabs[0].id));
     if let Some(a) = active { if let Some(i) = tabs.iter().position(|t| t.id == a) { if tabs[i].kind == TabKind::Web { engine.set_active(Some(a)); } else { engine.set_active(None); } } }
 
-    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, scale };
+    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, scale, content_hidden: false };
     st.refresh_autocomplete();
     let _ = APP.set(app);
     STATE.with(|c| *c.borrow_mut() = Some(st));
@@ -356,7 +357,7 @@ impl AppState {
     fn activate(&mut self, id: u64) -> Result<(), String> {
         let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
         self.active = Some(id);
-        if self.tabs[i].kind == TabKind::Web { self.engine.set_active(Some(id)); } else { self.engine.set_active(None); }
+        if self.tabs[i].kind == TabKind::Web && !self.content_hidden { self.engine.set_active(Some(id)); } else { self.engine.set_active(None); }
         Ok(())
     }
 
@@ -464,6 +465,18 @@ impl AppState {
         };
         json!({"kind": kind, "items": items})
     }
+    pub fn set_content_hidden(&mut self, hidden: bool) -> bool {
+        self.content_hidden = hidden;
+        if hidden { self.engine.set_active(None); }
+        else if let Some(id) = self.active { if self.tabs.iter().any(|t| t.id == id && t.kind == TabKind::Web) { self.engine.set_active(Some(id)); } }
+        hidden
+    }
+    pub fn intro_apply(&mut self, payload: Value) -> Result<Value, String> {
+        let mut p = payload.as_object().cloned().unwrap_or_default();
+        p.insert("intro_completed".into(), json!(true));
+        self.settings_set_patch(Value::Object(p))
+    }
+    pub fn restart_intro(&mut self) -> Result<Value, String> { self.settings_set_patch(json!({"intro_completed": false})) }
     pub fn set_fullscreen(&mut self, on: bool) -> bool { self.fullscreen = on; on }
     pub fn intro_next(&mut self) -> u32 { self.intro_step = (self.intro_step + 1).min(3); self.intro_step }
     pub fn intro_complete(&mut self) -> Result<(), String> { self.intro_step = 0; let _ = self.settings_set_patch(json!({"intro_completed": true}))?; Ok(()) }

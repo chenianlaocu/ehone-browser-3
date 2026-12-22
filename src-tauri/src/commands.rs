@@ -185,3 +185,19 @@ pub fn window_toggle_fullscreen(app: tauri::AppHandle) -> Result<bool, String> {
     let _ = state::with_state(|s| s.set_fullscreen(next));
     Ok(next)
 }
+#[tauri::command]
+pub fn set_content_hidden(hidden: bool) -> bool {
+    state::with_state(|s| s.set_content_hidden(hidden)).unwrap_or(false)
+}
+#[tauri::command]
+pub fn intro_apply(payload: serde_json::Value) -> Result<serde_json::Value, String> {
+    state::with_state(|s| s.intro_apply(payload)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn restart_intro() -> Result<serde_json::Value, String> {
+    state::with_state(|s| s.restart_intro()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn search_engines() -> serde_json::Value {
+    serde_json::json!(ehone_core::search::SEARCH_ENGINES.iter().map(|e| serde_json::json!({"key": e.key, "name": e.name})).collect::<Vec<_>>())
+}

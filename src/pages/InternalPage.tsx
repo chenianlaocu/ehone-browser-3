@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { internalSnapshot, historyClear, historyDelete, bookmarkDelete, openInternal } from '../ipc/commands'
+import { internalSnapshot, historyClear, historyDelete, bookmarkDelete, openInternal, restartIntro } from '../ipc/commands'
 
 function fmtTime(ts: number) { try { return new Date(ts * 1000).toLocaleString('zh-CN') } catch { return String(ts) } }
 
@@ -22,6 +22,7 @@ export function InternalPage({ page }: { page: string }) {
       <div className="eh-kv"><b>主题模式</b><span>{st.theme_mode}</span></div>
       <div className="eh-kv"><b>恢复上次会话</b><span>{String(st.restore_last_session)}</span></div>
       <p className="eh-muted">S2 v1：设置页只读展示（编辑控件 S3）。</p>
+      <button data-testid="restart-intro" onClick={async () => { await restartIntro(); await load() }}>重新开始引导</button>
     </div>
   }
   if (page === 'history') {

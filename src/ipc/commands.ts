@@ -40,3 +40,8 @@ export const shortcutsEffective = () => invoke<any>('shortcuts_effective')
 export const introNext = () => invoke<number>('intro_next')
 export const introComplete = () => invoke<void>('intro_complete')
 export const windowToggleFullscreen = () => invoke<boolean>('window_toggle_fullscreen')
+// S3 intro / content visibility
+export const setContentHidden = (hidden: boolean) => invoke<boolean>('set_content_hidden', { hidden })
+export const introApply = (payload: any) => invoke<any>('intro_apply', { payload })
+export const restartIntro = () => invoke<any>('restart_intro')
+export const searchEngines = () => invoke<{ key: string; name: string }[]>('search_engines')

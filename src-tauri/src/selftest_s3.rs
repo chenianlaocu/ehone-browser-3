@@ -179,9 +179,19 @@ pub fn maybe_start(app: AppHandle) {
             let steps = i1 == 1 && i2 == 2 && i3 == 3 && i4 == 3;
             let _ = state::with_state(|s| s.intro_complete());
             let ic = state::snapshot().settings.get("intro_completed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let applied = state::with_state(|s| s.intro_apply(json!({"theme_mode":"dark","search_engine":"baidu","restore_last_session":false,"save_cookies":false}))).and_then(|r| r.ok()).unwrap_or(Value::Null);
+            let apply_ok = applied.get("theme_mode").and_then(|v| v.as_str()) == Some("dark")
+                && applied.get("search_engine").and_then(|v| v.as_str()) == Some("baidu")
+                && applied.get("restore_last_session").and_then(|v| v.as_bool()) == Some(false)
+                && applied.get("save_cookies").and_then(|v| v.as_bool()) == Some(false)
+                && applied.get("intro_completed").and_then(|v| v.as_bool()) == Some(true);
+            let restarted = state::with_state(|s| s.restart_intro()).and_then(|r| r.ok()).is_some()
+                && state::snapshot().settings.get("intro_completed").and_then(|v| v.as_bool()) == Some(false);
             log_line(&format!("S3_AC19_STEP={}", b(steps)));
             log_line(&format!("S3_AC19_COMPLETE={}", b(ic)));
-            log_line(&format!("S3_AC19_AC={}", b(steps && ic)));
+            log_line(&format!("S3_AC19_APPLY={}", b(apply_ok)));
+            log_line(&format!("S3_AC19_RESTART={}", b(restarted)));
+            log_line(&format!("S3_AC19_AC={}", b(steps && ic && apply_ok && restarted)));
 
             // ---------- AC-20 font size / custom font ----------
             let _ = state::with_state(|s| s.settings_set_patch(json!({"font_size": 18, "custom_font_family": "Microsoft YaHei"})));
