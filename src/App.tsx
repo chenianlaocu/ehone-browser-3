@@ -146,7 +146,7 @@ export default function App() {
   useEffect(() => { if (showBookmarkBar) { bookmarkBarItems(60).then((x) => setBm(Array.isArray(x) ? x : [])).catch(() => {}) } else setBm([]) }, [showBookmarkBar, snap?.tabs.length])
   useEffect(() => { shortcutsEffective().then((x) => { if (x && typeof x === 'object' && !Array.isArray(x)) setShortcutMap(x as Record<string, string>) }).catch(() => {}) }, [])
   useEffect(() => { searchEngines().then((x) => setEngines(Array.isArray(x) ? x : [])).catch(() => {}) }, [])
-  useEffect(() => { if (!snap) return; void setContentHidden(introOpen).catch((e) => console.error(e)) }, [introOpen, snap])
+  useEffect(() => { if (!snap) return; void setContentHidden(introOpen).catch((e) => console.error(e)) }, [introOpen])
 
 
   const run = async (f: () => Promise<unknown>) => {

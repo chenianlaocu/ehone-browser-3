@@ -73,3 +73,8 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - theme_mode=system：App 用 window.matchMedia('(prefers-color-scheme: dark)') + change 监听（light/dark 固定、schedule 本地时间）；新增 vitest 用例。
 - SettingsPage：S3 重写为可编辑（基础 / 主题与外观 / 标签页 / 开发者工具+DNS / 会话与隐私 / 快捷键 / 版本）；onChange→settings_set_patch；重新开始引导按钮。
 - 验证：npm run verify → 10 tests passed（含 settings_set_patch 点击 & system→dark）；npm run build 通过。
+
+## 2026-12-22 追加修复 3：Intro 打开时窗口卡死
+- 用户反馈：打开的窗口卡住了。cua 复现：Intro 打开时 App 的 useEffect(..., [introOpen, snap]) 在 set_content_hidden(true) 的 with_state→pump_and_emit→emit_snapshot 后拿到新 snap 对象，重新触发 effect → 无限 invoke 循环（CPU 4s/s），UI 发卡。
+- 修：该 effect 依赖只保留 [introOpen]（状态未变不再重发）。
+- 修后 cua 实测：点「下一步」→ 2/4 主题 → 3/4 搜索引擎 → 4/4 会话与隐私 → 完成 → Intro 消失；全程 CPU 空闲（140ms→140ms/s），响应正常。
