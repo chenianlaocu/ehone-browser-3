@@ -4,7 +4,10 @@
 //! url_input::resolve (address bar input -> URL). No Tauri/Windows/unsafe here.
 #![forbid(unsafe_code)]
 
+pub mod autocomplete;
+mod pinyin_table;
 pub mod search;
+pub mod settings;
 pub mod url_input;
 
 pub const CRATE_STAGE: &str = "S1";
