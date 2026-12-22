@@ -77,10 +77,10 @@ function IntroWizard({ settings, engines, onDone }: { settings: Record<string, a
         <label><input type="checkbox" data-testid="intro-restore" checked={restore} onChange={(e) => setRestore(e.target.checked)} /> 启动时恢复上次会话</label>
         <label><input type="checkbox" data-testid="intro-save-cookies" checked={cookies} onChange={(e) => setCookies(e.target.checked)} /> 保存登录状态（本地 Cookie 持久化）</label></>}
       <div className="eh-intro-nav">
-        {step > 0 && <button data-testid="intro-prev" onClick={() => setStep(step - 1)}>上一步</button>}
-        {step < 3 && <button data-testid="intro-next" onClick={() => setStep(step + 1)}>下一步</button>}
-        {step === 3 && <button data-testid="intro-finish" onClick={() => void finish()}>完成</button>}
-        <button data-testid="intro-skip" onClick={() => void skip()}>跳过</button>
+        {step > 0 && <button className="eh-btn eh-btn-secondary" data-testid="intro-prev" onClick={() => setStep(step - 1)}>上一步</button>}
+        {step < 3 && <button className="eh-btn" data-testid="intro-next" onClick={() => setStep(step + 1)}>下一步</button>}
+        {step === 3 && <button className="eh-btn" data-testid="intro-finish" onClick={() => void finish()}>完成</button>}
+        <button className="eh-btn eh-btn-secondary" data-testid="intro-skip" onClick={() => void skip()}>跳过</button>
       </div>
     </div>
   </div>
@@ -123,10 +123,25 @@ export default function App() {
   useEffect(() => { if (!editing.current) setDraft(active?.kind === 'web' ? active.url : '') }, [active?.id, active?.kind, active?.url])
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', snap?.theme === 'dark' ? 'dark' : 'light')
+    const mode = String(settings.theme_mode ?? 'system')
+    const setTheme = (v: 'light' | 'dark') => document.documentElement.setAttribute('data-theme', v)
+    let cleanup: (() => void) | undefined
+    if (mode === 'light' || mode === 'dark') setTheme(mode)
+    else if (mode === 'schedule') {
+      const p = (s: string) => { const [h, m] = String(s || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0) }
+      const now = new Date(); const n = now.getHours() * 60 + now.getMinutes()
+      const a = p(settings.theme_schedule_start || '20:00'), b2 = p(settings.theme_schedule_end || '07:00')
+      const dark = a === b2 ? true : a < b2 ? (n >= a && n < b2) : (n >= a || n < b2)
+      setTheme(dark ? 'dark' : 'light')
+    } else {
+      const mq = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
+      if (mq) { const f = () => setTheme(mq.matches ? 'dark' : 'light'); f(); mq.addEventListener?.('change', f); cleanup = () => mq.removeEventListener?.('change', f) }
+      else setTheme('light')
+    }
     document.documentElement.style.setProperty('--eh-font-size', String(settings.font_size ?? 14) + 'px')
     document.documentElement.style.setProperty('--eh-font-family', settings.custom_font_family || '')
-  }, [snap?.theme, settings.font_size, settings.custom_font_family])
+    return cleanup
+  }, [settings.theme_mode, settings.theme_schedule_start, settings.theme_schedule_end, settings.font_size, settings.custom_font_family])
 
   useEffect(() => { if (showBookmarkBar) { bookmarkBarItems(60).then((x) => setBm(Array.isArray(x) ? x : [])).catch(() => {}) } else setBm([]) }, [showBookmarkBar, snap?.tabs.length])
   useEffect(() => { shortcutsEffective().then((x) => { if (x && typeof x === 'object' && !Array.isArray(x)) setShortcutMap(x as Record<string, string>) }).catch(() => {}) }, [])
@@ -256,8 +271,8 @@ export default function App() {
         <div className="eh-findbar" data-testid="find-bar">
           <input data-testid="find-input" aria-label="页内查找" value={findText} onChange={(e) => setFindText(e.target.value)} placeholder="在页面中查找" />
           <span data-testid="find-count">{findCount === 0 ? '0/0' : `1/${findCount}`}</span>
-          <button onClick={() => setFindText('')} aria-label="清除">×</button>
-          <button onClick={() => setFindOpen(false)} aria-label="关闭查找">关闭</button>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" onClick={() => setFindText('')} aria-label="清除">×</button>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" onClick={() => setFindOpen(false)} aria-label="关闭查找">关闭</button>
         </div>
       )}
 

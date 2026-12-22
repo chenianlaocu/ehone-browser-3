@@ -48,7 +48,7 @@ tests/s3/run-s3-autotest.ps1 → driver: S3 ALL PASS required AC=true elapsed=45
 tests/s3/run-s3-theme-shots.ps1 → S3_THEME_SHOTS_DONE light=0.628 dark=0.155
   IPC_LOG theme light: bg rgb(207,223,245); dark: bg rgb(26,42,61)   (7.5 light/dark screenshots)
   tests/s3/out/screenshots/s3-theme-light.png / s3-theme-dark.png
-npm run verify → 7 tests passed (App.test: 4 S2 + 3 S3 UI), typecheck/lint OK
+npm run verify → 10 tests passed (App.test: 4 S2 + 3 S3 UI + 1 Intro + 2 S3.1), typecheck/lint OK
 S1/S2 autotest → 仍 ALL PASS exit 0（回归）
 DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 ```
@@ -66,3 +66,10 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - 根因：child content controller 在独立 HWND，高于主 Tauri webview 的 DOM 叠层。
 - 修：新增 set_content_hidden（App introOpen 时调用：engine.set_active(None)，保持 state.active）；关 modal/完成/跳过时恢复。并重写 IntroWizard 为 4 步功能向（theme/search_engine/restore_last_session/save_cookies → intro_apply；跳过；设置页 button restart_intro）。
 - 验证：vitest 8 passed（新增 Intro 功能 + set_content_hidden test）；S3 selftest AC19_APPLY/RESTART=true → AC19_AC=true；旧数据副本启动截图 outputs/screenshots/s3-olddata-afterfix.png 可见完整 1/4 向导。
+
+## 2026-12-22 追加修复 2：Lframe 按钮样式 / system 主题 / 设置页可编辑
+- 用户反馈：intro 与历史页按钮是浏览器默认样式；theme_mode=system 不可用；settings 只读。
+- 修：chrome.css 加 .eh-btn/.eh-btn-secondary/.eh-btn-danger/.eh-btn-mini（guide §7.2 Lframe：min-height 36、padding 0 16、primary）并应用到 intro 4 按钮、FindBar 2 按钮、History 清空/删除、Bookmarks 删除、Pages 打开、restart-intro；intro select/label 用 .eh-input。
+- theme_mode=system：App 用 window.matchMedia('(prefers-color-scheme: dark)') + change 监听（light/dark 固定、schedule 本地时间）；新增 vitest 用例。
+- SettingsPage：S3 重写为可编辑（基础 / 主题与外观 / 标签页 / 开发者工具+DNS / 会话与隐私 / 快捷键 / 版本）；onChange→settings_set_patch；重新开始引导按钮。
+- 验证：npm run verify → 10 tests passed（含 settings_set_patch 点击 & system→dark）；npm run build 通过。

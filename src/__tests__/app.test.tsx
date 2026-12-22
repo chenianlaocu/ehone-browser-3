@@ -1,19 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
 import App from '../App'
+import { InternalPage } from '../pages/InternalPage'
 
 type AnyFn = (...args: any[]) => any
 
 const h = vi.hoisted(() => ({
   calls: [] as string[],
   last: null as any,
+  all: [] as any[],
   invokeHandler: null as AnyFn | null,
   listenHandler: null as AnyFn | null,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (cmd: string, args?: any) => {
-    h.calls.push('invoke:' + cmd); h.last = { cmd, args }
+    h.calls.push('invoke:' + cmd); h.last = { cmd, args }; h.all.push({ cmd, args })
     return h.invokeHandler ? h.invokeHandler(cmd, args) : Promise.reject(new Error('no handler'))
   },
 }))
@@ -35,6 +37,7 @@ afterEach(() => cleanup())
 
 beforeEach(() => {
   h.calls.length = 0
+  h.all.length = 0
   h.invokeHandler = null
   h.listenHandler = null
 })
@@ -159,5 +162,30 @@ describe('S3 Intro wizard', () => {
     fireEvent.click(screen.getByTestId('intro-finish'))
     await waitFor(() => expect(h.calls).toContain('invoke:intro_apply'))
     expect(h.last).toEqual({ cmd: 'intro_apply', args: { payload: { theme_mode: 'dark', search_engine: 'baidu', restore_last_session: false, save_cookies: true } } })
+  })
+})
+describe('S3.1 settings page + system theme', () => {
+  it('settings page is editable: theme select calls settings_set_patch', async () => {
+    h.invokeHandler = async (cmd: string) => {
+      if (cmd === 'internal_snapshot') return { page: 'settings', settings: { theme_mode: 'system', search_engine: 'bing', homepage: 'https://www.bing.com', default_zoom: 1.05 } }
+      if (cmd === 'settings_set_patch') return {}
+      return undefined
+    }
+    render(<InternalPage page="settings" />)
+    await waitFor(() => expect(screen.getByTestId('set-theme-mode')).toBeTruthy())
+    fireEvent.change(screen.getByTestId('set-theme-mode'), { target: { value: 'dark' } })
+    await waitFor(() => expect(h.calls).toContain('invoke:settings_set_patch'))
+    const c = h.all.find((x: any) => x.cmd === 'settings_set_patch')
+    expect(c.args).toEqual({ patch: { theme_mode: 'dark' } })
+  })
+
+  it('theme_mode=system follows prefers-color-scheme: dark', async () => {
+    const orig = window.matchMedia
+    window.matchMedia = ((q: string) => ({ matches: true, media: q, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false })) as any
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => { if (cmd === 'browser_snapshot') return snap([tab(1)], 1, { theme_mode: 'system' }); return undefined }
+    render(<App />)
+    await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('dark'))
+    window.matchMedia = orig
   })
 })
