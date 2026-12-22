@@ -44,7 +44,21 @@ fn has_scheme(text: &str) -> bool {
     false
 }
 
-/// Faithful port of ProjectBrim.py ensure_url(text, default_search).
+/// Heuristic URL-vs-search rule (report P2-5): don't treat *any* dotted phrase as a URL.
+/// Known TLD domain / www. / localhost / 127.* (handled in resolve) / dotted path-like only.
+pub fn looks_like_url(text: &str) -> bool {
+    let hostport = text.split('/').next().unwrap_or("");
+    let host = hostport.split(':').next().unwrap_or("").to_ascii_lowercase();
+    if host.starts_with("www.") { return true; }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() < 2 { return false; }
+    if parts.iter().any(|p| p.is_empty() || !p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) { return false; }
+    let tld = *parts.last().unwrap();
+    matches!(tld, "com"|"cn"|"net"|"org"|"edu"|"gov"|"io"|"dev"|"app"|"info"|"biz"|"me"|"co"|"tv"|"top"|"xyz"|"site"|"online"|"tech"|"ai")
+}
+
+/// Faithful port of ProjectBrim.py ensure_url(text, default_search) with the P2-5 URL
+/// heuristic (dotted junk text becomes a search instead of https://junk).
 pub fn ensure_url(text: &str, default_search: &str) -> String {
     let text = text.trim();
     if text.is_empty() {
@@ -53,7 +67,7 @@ pub fn ensure_url(text: &str, default_search: &str) -> String {
     if has_scheme(text) {
         return text.to_string();
     }
-    if text.contains('.') && !text.contains(' ') {
+    if text.contains('.') && !text.contains(' ') && (text.starts_with("localhost") || text.starts_with("127.") || looks_like_url(text)) {
         if text.starts_with("localhost") || text.starts_with("127.") {
             return format!("http://{}", text);
         }
@@ -160,6 +174,17 @@ mod tests {
         assert_eq!(quote_plus("hello world"), "hello+world");
         assert_eq!(quote_plus("中文 搜索"), "%E4%B8%AD%E6%96%87+%E6%90%9C%E7%B4%A2");
         assert_eq!(resolve("hello world", "ddg"), "https://duckduckgo.com/?q=hello+world");
-        assert_eq!(resolve("a.b/c?x=1", "bing"), "https://a.b/c?x=1");
+    }
+
+    #[test]
+    fn dotted_text_rule_p2_5() {
+        assert_eq!(resolve("foo.bar", "bing"), "https://www.bing.com/search?q=foo.bar");
+        assert_eq!(resolve("rust language", "bing"), "https://www.bing.com/search?q=rust+language");
+        assert_eq!(resolve("中文查询", "bing"), "https://www.bing.com/search?q=%E4%B8%AD%E6%96%87%E6%9F%A5%E8%AF%A2");
+        assert_eq!(resolve("foo/bar", "bing"), "https://www.bing.com/search?q=foo%2Fbar");
+        assert_eq!(resolve("@ddg rust language", "bing"), "https://duckduckgo.com/?q=rust+language");
+        assert_eq!(resolve("example.com", "bing"), "https://example.com");
+        assert_eq!(resolve("www.example.com/a b", "bing"), "https://www.bing.com/search?q=www.example.com%2Fa+b");
+        assert_eq!(resolve("example.com/path", "bing"), "https://example.com/path");
     }
 }

@@ -24,3 +24,57 @@ fn legacy_import_counts_and_readonly() {
     let st = s.session_load(1).unwrap();
     assert_eq!(st.len(), 2);
 }
+
+
+fn tmp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ehone-store-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); d
+}
+
+#[test]
+fn legacy_import_corrupt_file_is_reported() {
+    let d = tmp_dir("corrupt");
+    std::fs::write(d.join("bookmarks.json"), "[{\"title\":\"A\",\"url\":\"https://a.test\"}]").unwrap();
+    std::fs::write(d.join("history.json"), "{ not json !!!").unwrap();
+    let s = Store::open_in_memory().unwrap();
+    let r = s.import_legacy_dir(&d).unwrap();
+    assert!(r.errors.iter().any(|e| e.contains("history.json")));
+    assert_eq!(r.bookmarks, 1);
+    assert_eq!(s.meta_get("import_v2").unwrap().as_deref(), Some("partial"));
+}
+
+#[test]
+fn legacy_import_write_error_rolls_back_and_retry_ok() {
+    let d = tmp_dir("rollback");
+    std::fs::write(d.join("bookmarks.json"), "[{\"title\":\"A\",\"url\":\"https://a.test\"},{\"title\":\"B\",\"url\":\"https://b.test\"}]").unwrap();
+    let s = Store::open_in_memory().unwrap();
+    s.conn.execute_batch("PRAGMA query_only=ON").unwrap();
+    assert!(s.import_legacy_dir(&d).is_err());
+    assert_eq!(s.bookmark_count().unwrap(), 0);
+    assert!(s.meta_get("import_v2").unwrap().is_none());
+    s.conn.execute_batch("PRAGMA query_only=OFF").unwrap();
+    let r = s.import_legacy_dir(&d).unwrap();
+    assert_eq!(r.bookmarks, 2);
+    let r2 = s.import_legacy_dir(&d).unwrap();
+    assert_eq!(r2.bookmarks, 2);
+    assert_eq!(s.bookmark_count().unwrap(), 2);
+}
+
+#[test]
+fn legacy_session_active_after_private_filter() {
+    let cases = [
+        (r#"{"tabs":[{"url":"https://priv.test","private":true},{"url":"https://a.test"}],"active":1}"#, Some(0)),
+        (r#"{"tabs":[{"url":"https://priv.test","private":true},{"url":"https://a.test"}],"active":0}"#, Some(0)),
+        (r#"{"tabs":[{"url":"https://a.test"},{"url":"https://b.test"}]}"#, Some(0)),
+        (r#"{"tabs":[{"url":"https://priv.test","private":true}],"active":0}"#, None),
+    ];
+    for (i, (json, exp)) in cases.iter().enumerate() {
+        let d = tmp_dir(&format!("active{i}"));
+        std::fs::write(d.join("session.json"), json).unwrap();
+        let s = Store::open_in_memory().unwrap();
+        s.import_legacy_dir(&d).unwrap();
+        let rows = s.session_load(1).unwrap();
+        let act: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.active).map(|(j, _)| j).collect();
+        match exp { Some(e) => assert_eq!(act, vec![*e]), None => assert!(act.is_empty()) }
+    }
+}

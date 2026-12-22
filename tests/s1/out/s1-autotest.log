@@ -21,8 +21,10 @@ STEP7_AFTER_RELOAD tabs=5 active=Some(1) [id=1 kind=web loading=false back=true 
 AC04_RELOAD_OK=true
 STEP8_AFTER_ACTIVATE_2 tabs=5 active=Some(2) [id=1 kind=web loading=false back=true fwd=false url="file:///D:/Code/ehone-browser-3/tests/s1/p2.html" title="S1 TEST PAGE TWO"] [id=2 kind=newtab loading=false back=false fwd=false url="" title="新标签页"] [id=3 kind=newtab loading=false back=false fwd=false url="" title="新标签页"] [id=4 kind=newtab loading=false back=false fwd=false url="" title="新标签页"] [id=5 kind=newtab loading=false back=false fwd=false url="" title="新标签页"]
 STEP8_ACTIVE_IS_2=true
+AC02_TAB_SWITCH=true
 STEP9_AFTER_CLOSE_2 tabs=4 active=Some(1) [id=1 kind=web loading=false back=true fwd=false url="file:///D:/Code/ehone-browser-3/tests/s1/p2.html" title="S1 TEST PAGE TWO"] [id=3 kind=newtab loading=false back=false fwd=false url="" title="新标签页"] [id=4 kind=newtab loading=false back=false fwd=false url="" title="新标签页"] [id=5 kind=newtab loading=false back=false fwd=false url="" title="新标签页"]
 AC01_AFTER_CLOSE_COUNT=4
+AC01_CLOSE_COUNT_OK=true
 STEP10_NEWWINDOW_PAGE file:///D:/Code/ehone-browser-3/src-tauri/../tests/s1/new-window.html
 STEP11_AFTER_NEWWINDOW tabs=5 active=Some(6) [id=1 kind=web loading=false back=true fwd=false url="file:///D:/Code/ehone-browser-3/tests/s1/new-window.html" title="S1 NEW WINDOW LINK"] [id=3 kind=newtab loading=false back=false fwd=false url="" title="新标签页"] [id=4 kind=newtab loading=false back=false fwd=false url="" title="新标签页"] [id=5 kind=newtab loading=false back=false fwd=false url="" title="新标签页"] [id=6 kind=web loading=false back=false fwd=false url="file:///D:/Code/ehone-browser-3/tests/s1/p1.html" title="S1 TEST PAGE ONE"]
 AC05_NEWWINDOW_AS_TAB=true

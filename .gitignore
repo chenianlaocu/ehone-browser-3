@@ -13,3 +13,5 @@ spikes/wv2-spike/run/ready.flag
 /node_modules/
 
 /tests/s2/out/data/
+
+/tests/s1/out/data/

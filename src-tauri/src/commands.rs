@@ -77,25 +77,28 @@ pub fn legacy_import(dir: String) -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 pub fn bookmark_add(title: String, url: String, folder: Option<String>) -> Result<i64, String> {
-    state::with_state(|s| s.store.bookmark_add(&title, &url, folder.as_deref().unwrap_or(""), 0).map_err(|e| e.to_string())).unwrap_or_else(|| Err("state not initialised".into()))
+    state::with_state(|s| { let r = s.store.bookmark_add(&title, &url, folder.as_deref().unwrap_or(""), 0).map_err(|e| e.to_string()); if r.is_ok() { s.refresh_autocomplete(); } r }).unwrap_or_else(|| Err("state not initialised".into()))
 }
 
 #[tauri::command]
 pub fn bookmark_delete(id: i64) -> Result<usize, String> {
-    state::with_state(|s| s.store.bookmark_delete(id).map_err(|e| e.to_string())).unwrap_or_else(|| Err("state not initialised".into()))
+    state::with_state(|s| { let r = s.store.bookmark_delete(id).map_err(|e| e.to_string()); if r.is_ok() { s.refresh_autocomplete(); } r }).unwrap_or_else(|| Err("state not initialised".into()))
 }
 
 #[tauri::command]
 pub fn history_delete(id: i64) -> Result<usize, String> {
-    state::with_state(|s| s.store.history_delete(id).map_err(|e| e.to_string())).unwrap_or_else(|| Err("state not initialised".into()))
+    state::with_state(|s| { let r = s.store.history_delete(id).map_err(|e| e.to_string()); if r.is_ok() { s.refresh_autocomplete(); } r }).unwrap_or_else(|| Err("state not initialised".into()))
 }
 
 #[tauri::command]
 pub fn history_clear() -> Result<usize, String> {
-    state::with_state(|s| s.store.history_clear().map_err(|e| e.to_string())).unwrap_or_else(|| Err("state not initialised".into()))
+    state::with_state(|s| { let r = s.store.history_clear().map_err(|e| e.to_string()); if r.is_ok() { s.refresh_autocomplete(); } r }).unwrap_or_else(|| Err("state not initialised".into()))
 }
 
 #[tauri::command]
 pub fn open_internal(page: String, background: Option<bool>) -> Result<u64, String> {
     state::with_state(|s| s.open_internal(&page, background.unwrap_or(false))).unwrap_or_else(|| Err("state not initialised".into()))
 }
+
+#[tauri::command]
+pub fn s2_selftest_ipc_log(value: String) { crate::selftest_s2::ipc_log(&value); }

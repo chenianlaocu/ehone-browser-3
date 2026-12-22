@@ -140,12 +140,12 @@ pub fn maybe_start(app: AppHandle) {
             let _ = state::with_state(|st| st.activate_tab(2));
             let s2 = state::snapshot();
             log_line(&summary("STEP8_AFTER_ACTIVATE_2", &s2));
-            log_line(&format!("STEP8_ACTIVE_IS_2={}", s2.active == Some(2)));
+            log_line(&format!("STEP8_ACTIVE_IS_2={}", s2.active == Some(2))); log_line(&format!("AC02_TAB_SWITCH={}", s2.active == Some(2)));
             let _ = state::with_state(|st| st.activate_tab(1));
             let _ = state::with_state(|st| st.close_tab(2));
             let s3 = state::snapshot();
             log_line(&summary("STEP9_AFTER_CLOSE_2", &s3));
-            log_line(&format!("AC01_AFTER_CLOSE_COUNT={}", s3.tabs.len()));
+            log_line(&format!("AC01_AFTER_CLOSE_COUNT={}", s3.tabs.len())); log_line(&format!("AC01_CLOSE_COUNT_OK={}", s3.tabs.len() == 4));
         });
 
         std::thread::sleep(Duration::from_millis(500));

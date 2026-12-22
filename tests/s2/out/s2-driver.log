@@ -1,5 +1,7 @@
-driver: phase 1 started pid=26244
-driver: phase 1 done-seen=True elapsed=3843ms
-driver: phase 2 started pid=23956
-driver: phase 2 done-seen=True elapsed=3138ms
-driver: done
+driver: phase 1 started pid=27276
+driver: phase 1 done-seen=True elapsed=4548ms problems=0
+driver: phase 1 PASS
+driver: phase 2 started pid=6268
+driver: phase 2 done-seen=True elapsed=3330ms problems=0
+driver: phase 2 PASS
+driver: ALL PASS

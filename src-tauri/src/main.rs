@@ -33,6 +33,7 @@ fn main() {
             commands::history_delete,
             commands::history_clear,
             commands::open_internal,
+            commands::s2_selftest_ipc_log,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");

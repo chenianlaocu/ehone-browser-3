@@ -47,13 +47,19 @@ driver: done
 `tests/s2/out/s2-autotest.log` 关键行：
 ```
 S2_SETTINGS_SET=true
+S2_SEARCH_ENGINE_USED=true
 S2_OPEN_INTERNAL_SETTINGS=true
 S2_INTERNAL_PAGES_COUNT=6
-S2_HISTORY_SNAPSHOT_ITEMS=1
-S2P1_AFTER_WEB tabs=8 active=Some(8) ...
+S2_BOOKMARK_ADD_COMMAND=true
+S2_AUTOCOMPLETE_AFTER_BOOKMARK=true
+AC11_INTERNAL_PAGES_IPC=true
+S2P1_FINAL tabs=8 active=Some(9) ...
+AC10_SESSION_RESTORE_PREP=true n=1 internal=6 web=1 active_web=true
 S2_AUTOTEST_DONE_1
-S2P2_RESTORED tabs=8 active=Some(8) ... [id=2 ... page=Some("settings") ...] [id=8 ... url=".../tests/s1/p1.html" title="S1 TEST PAGE ONE"]
-AC10_SESSION_RESTORE=true has_settings=true has_web=true
+S2P2_RESTORED tabs=8 active=Some(8) ...
+AC10_SESSION_RESTORE=true tabs=8 n=1 internal=6 web=1 active_web=true
+AC10_SETTINGS_PERSISTED=true
+AC12_AC_MATCH=true
 S2_AUTOTEST_DONE_2
 ```
 
@@ -65,6 +71,6 @@ S2_AUTOTEST_DONE_2
 | AC-07 | legacy fixtures 全部正确（bookmarks2/history2/downloads1/settings3/session_tabs2, private skipped, 源文件不变） | `cargo test -p ehone-store --test legacy_import` ok |
 | AC-08 | bookmarks upsert/delete + history merge/cap 1000 | unit tests ok |
 | AC-09 | autocomplete 打分/去重/max12 + 拼音 lsjl | unit tests ok |
-| AC-10 | 重启恢复非 private session：8 tabs（6 internal + web），active=8 | S2 autotest `AC10_SESSION_RESTORE=true` |
-| AC-11 | InternalPage 路由 v1：settings/history/bookmarks/downloads/version/pages 6 页都能打开 | `S2_INTERNAL_PAGES_COUNT=6` |
+| AC-10 | 重启恢复非 private session：8 tabs = 1 initial NewTab + 6 internal (settings/history/bookmarks/downloads/version/pages) + 1 web(p1)，active=web p1 | S2 autotest `AC10_SESSION_RESTORE=true tabs=8 n=1 internal=6 web=1 active_web=true` |
+| AC-11 | InternalPage 路由 v1：6 页都能打开（state）+ 通过真实 Tauri IPC `internal_snapshot` 六页 | `S2_INTERNAL_PAGES_COUNT=6`; `AC11_INTERNAL_PAGES_IPC=true` |
 | AC-12 | 1000 history 输入 <50ms | `BENCH_1000_HISTORY per_query_ms=0.089` |

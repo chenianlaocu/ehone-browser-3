@@ -71,6 +71,7 @@ pub struct AppState {
     pub store: Store,
     pub settings: Value,
     pub autocomplete: AutocompleteIndex,
+    suppress_persist: bool,
 }
 
 thread_local! {
@@ -108,8 +109,10 @@ pub fn drain_deferred() {
 }
 
 fn on_engine_event(id: u64, ev: TabEvent) {
+    let should_persist = matches!(ev, TabEvent::UrlChanged(_) | TabEvent::LoadingCompleted(_));
     EVENTS.with(|q| q.borrow_mut().push_back((id, ev)));
     pump_events();
+    if should_persist { STATE.with(|c| { if let Ok(g) = c.try_borrow() { if let Some(st) = g.as_ref() { st.persist_session(); } } }); }
     emit_snapshot();
 }
 
@@ -138,7 +141,7 @@ pub fn emit_snapshot() {
 
 pub fn pump_and_emit() {
     pump_events();
-    STATE.with(|c| { if let Ok(g) = c.try_borrow() { if let Some(st) = g.as_ref() { st.persist_session(); } } });
+    STATE.with(|c| { if let Ok(mut g) = c.try_borrow_mut() { if let Some(st) = g.as_mut() { if st.suppress_persist { st.suppress_persist = false; } else { st.persist_session(); } } } });
     emit_snapshot();
 }
 
@@ -191,7 +194,8 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     let settings = load_settings(&store);
     let mut engine = Engine::new(main_hwnd, content_top_px, Box::new(on_engine_event))?;
 
-    let rows = store.session_load(1).unwrap_or_default();
+    let restore = settings.get("restore_last_session").and_then(|v| v.as_bool()).unwrap_or(true);
+    let rows = if restore { store.session_load(1).unwrap_or_default() } else { Vec::new() };
     let mut tabs: Vec<TabRec> = Vec::new();
     let mut active_id: Option<u64> = None;
     if !rows.is_empty() {
@@ -224,7 +228,7 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     let active = active_id.or(Some(tabs[0].id));
     if let Some(a) = active { if let Some(i) = tabs.iter().position(|t| t.id == a) { if tabs[i].kind == TabKind::Web { engine.set_active(Some(a)); } else { engine.set_active(None); } } }
 
-    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12) };
+    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false };
     st.refresh_autocomplete();
     let _ = APP.set(app);
     STATE.with(|c| *c.borrow_mut() = Some(st));
@@ -347,7 +351,8 @@ impl AppState {
 
     pub fn omnibox_commit(&mut self, text: &str) -> Result<(), String> {
         if let Some(page) = parse_internal_input(text) { self.open_internal(&page, false)?; return Ok(()); }
-        let url = ehone_core::url_input::resolve(text, "bing");
+        let engine_key = self.settings.get("search_engine").and_then(|v| v.as_str()).unwrap_or("bing");
+        let url = ehone_core::url_input::resolve(text, engine_key);
         if url.is_empty() { return Ok(()); }
         let id = self.active.ok_or_else(|| "no active tab".to_string())?;
         let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
@@ -382,15 +387,20 @@ impl AppState {
         let mut obj = self.settings.as_object().cloned().unwrap_or_default();
         if let Some(p) = patch.as_object() { for (k, v) in p { obj.insert(k.clone(), v.clone()); } }
         let newv = ehone_core::settings::normalize(&Value::Object(obj));
-        if let Some(o) = newv.as_object() { for (k, v) in o { let _ = self.store.settings_put_json(k, v); } }
+        if let Some(o) = newv.as_object() {
+            if let Err(e) = self.store.settings_replace_all(o) { return Err(format!("settings write failed: {e}")); }
+        }
         self.settings = newv.clone();
         Ok(newv)
     }
 
     pub fn legacy_import(&mut self, dir: &str) -> Result<Value, String> {
         let rep = self.store.import_legacy_dir(Path::new(dir)).map_err(|e| e.to_string())?;
+        let v = serde_json::to_value(rep).unwrap_or(Value::Null);
+        let ok = v.get("errors").and_then(|x| x.as_array()).map(|a| a.is_empty()).unwrap_or(true);
+        if ok { self.suppress_persist = true; } // do not overwrite imported session with old in-memory tabs
         self.refresh_autocomplete();
-        Ok(serde_json::to_value(rep).unwrap_or(Value::Null))
+        Ok(v)
     }
 }
 

@@ -23,14 +23,17 @@ export default function App() {
   const [snap, setSnap] = useState<BrowserSnapshot | null>(null)
   const [draft, setDraft] = useState('')
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
   const editing = useRef(false)
 
   useEffect(() => {
     let alive = true
+    let gotEvent = false
     let unlisten: (() => void) | undefined
     ;(async () => {
-      try { const s = await browserSnapshot(); if (alive) setSnap(s) } catch (e) { console.error(e) }
-      unlisten = await listen<BrowserSnapshot>('tabs://snapshot', (ev) => setSnap(ev.payload))
+      // P2-7: register the listener FIRST, then read the initial snapshot; a live event wins over the initial response.
+      unlisten = await listen<BrowserSnapshot>('tabs://snapshot', (ev) => { gotEvent = true; setSnap(ev.payload) })
+      try { const s = await browserSnapshot(); if (alive && !gotEvent) setSnap(s) } catch (e) { console.error(e) }
     })()
     return () => { alive = false; unlisten?.() }
   }, [])
@@ -42,18 +45,24 @@ export default function App() {
     if (!editing.current) setDraft(active?.kind === 'web' ? active.url : '')
   }, [active?.id, active?.kind, active?.url])
 
-  const openPage = async (page: string) => { try { await openInternal(page) } catch (e) { setErr(String(e)) } }
+  const run = async (f: () => Promise<unknown>) => {
+    if (busy) return
+    setBusy(true)
+    try { await f(); setErr('') } catch (e) { setErr(String(e)); console.error(e) }
+    finally { setBusy(false) }
+  }
+  const openPage = (page: string) => run(() => openInternal(page))
 
   const commit = async (text: string) => {
     if (!text.trim()) return
-    try { await omniboxCommit(text); setErr('') } catch (e) { setErr(String(e)); console.error(e) }
+    await run(() => omniboxCommit(text))
     editing.current = false
   }
 
   return (
     <div className="eh-app">
       <div className="eh-tabstrip" role="tablist" aria-label="标签页">
-        <button className="eh-newtab-btn" data-testid="tab-add" aria-label="新建标签页" title="新建标签页 (Ctrl+T)" onClick={() => tabsCreate(null, false)}>+</button>
+        <button className="eh-newtab-btn" data-testid="tab-add" aria-label="新建标签页" title="新建标签页 (Ctrl+T)" onClick={() => void run(() => tabsCreate(null, false))}>+</button>
         <div className="eh-tabs">
           {tabs.map((t) => (
             <div
@@ -63,10 +72,10 @@ export default function App() {
               data-testid={`tab-${t.id}`}
               className={'eh-tab' + (t.id === snap?.active ? ' eh-tab-active' : '')}
               title={t.url || t.title}
-              onClick={() => tabsActivate(t.id)}
+              onClick={() => void run(() => tabsActivate(t.id))}
             >
               <span className="eh-tab-title">{t.title || (t.kind === 'newtab' ? '新标签页' : t.url) || '新标签页'}</span>
-              <button className="eh-tab-close" aria-label="关闭标签页" onClick={(e) => { e.stopPropagation(); tabsClose(t.id) }}>×</button>
+              <button className="eh-tab-close" aria-label="关闭标签页" onClick={(e) => { e.stopPropagation(); void run(() => tabsClose(t.id)) }}>×</button>
             </div>
           ))}
         </div>
@@ -74,10 +83,10 @@ export default function App() {
       </div>
 
       <div className="eh-toolbar">
-        <button className="eh-iconbtn" data-testid="nav-back" aria-label="后退" disabled={!active?.canGoBack} onClick={() => active && navBack(active.id)}><Icon name="back" /></button>
-        <button className="eh-iconbtn" data-testid="nav-forward" aria-label="前进" disabled={!active?.canGoForward} onClick={() => active && navForward(active.id)}><Icon name="forward" /></button>
-        <button className="eh-iconbtn" data-testid="nav-reload" aria-label={active?.loading ? '停止' : '刷新'} onClick={() => active && (active.loading ? navStop(active.id) : navReload(active.id))}><Icon name={active?.loading ? 'stop' : 'reload'} /></button>
-        <button className="eh-iconbtn" data-testid="nav-home" aria-label="主页" onClick={() => navHome()}><Icon name="home" /></button>
+        <button className="eh-iconbtn" data-testid="nav-back" aria-label="后退" disabled={!active?.canGoBack} onClick={() => active && void run(() => navBack(active.id))}><Icon name="back" /></button>
+        <button className="eh-iconbtn" data-testid="nav-forward" aria-label="前进" disabled={!active?.canGoForward} onClick={() => active && void run(() => navForward(active.id))}><Icon name="forward" /></button>
+        <button className="eh-iconbtn" data-testid="nav-reload" aria-label={active?.loading ? '停止' : '刷新'} onClick={() => active && void run(() => active.loading ? navStop(active.id) : navReload(active.id))}><Icon name={active?.loading ? 'stop' : 'reload'} /></button>
+        <button className="eh-iconbtn" data-testid="nav-home" aria-label="主页" onClick={() => void run(() => navHome())}><Icon name="home" /></button>
 
         <form className="eh-omnibox" onSubmit={(e) => { e.preventDefault(); commit(draft) }}>
           <span className="eh-omni-security" aria-label={active?.kind === 'web' ? '安全信息' : '搜索'}>
