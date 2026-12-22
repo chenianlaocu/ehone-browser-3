@@ -5,11 +5,15 @@
 #![forbid(unsafe_code)]
 
 pub mod autocomplete;
+
+pub mod find;
+pub mod shortcuts;
+pub mod theme;
 mod pinyin_table;
 pub mod search;
 pub mod settings;
 pub mod url_input;
 
-pub const CRATE_STAGE: &str = "S1";
+pub const CRATE_STAGE: &str = "S3";
 
 pub type TabId = u64;

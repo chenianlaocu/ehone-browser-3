@@ -1,6 +1,6 @@
-driver: started pid=39636
-driver: shot s1-01-five-tabs.png at 5208ms
-driver: shot s1-02-omnibox-search.png at 5943ms
-driver: shot s1-03-page1.png at 8316ms
-driver: shot s1-04-page2.png at 9446ms
-driver: ALL PASS required AC=true elapsed=14968ms
+driver: started pid=5532
+driver: shot s1-01-five-tabs.png at 5133ms
+driver: shot s1-02-omnibox-search.png at 5849ms
+driver: shot s1-03-page1.png at 8266ms
+driver: shot s1-04-page2.png at 9407ms
+driver: ALL PASS required AC=true elapsed=14880ms

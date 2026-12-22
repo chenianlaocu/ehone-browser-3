@@ -1,0 +1,3 @@
+S3_THEME_START dark
+S3_THEME_READY dark
+IPC_LOG {"kind":"theme","theme":"dark","bg":"rgb(26, 42, 61)"}

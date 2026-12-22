@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import type { BrowserSnapshot } from './ipc/types'
-import { browserSnapshot, navBack, navForward, navHome, navReload, navStop, omniboxCommit, tabsActivate, tabsClose, tabsCreate, openInternal } from './ipc/commands'
+import {
+  browserSnapshot, navBack, navForward, navHome, navReload, navStop, omniboxCommit,
+  tabsActivate, tabsClose, tabsCreate, openInternal,
+  tabsSetPinned, tabsToggleMute, tabsDuplicate, tabsReopenClosed, tabsReorder,
+  zoomStep, zoomReset, bookmarkBarItems, bookmarkToggleCurrent, contextMenuModel,
+  shortcutsEffective, introNext, introComplete, windowToggleFullscreen,
+  settingsSetPatch,
+} from './ipc/commands'
 import { NewTabPage } from './pages/NewTab'
 import { InternalPage } from './pages/InternalPage'
 
@@ -19,12 +26,58 @@ function Icon({ name }: { name: 'back' | 'forward' | 'reload' | 'stop' | 'home' 
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={p[name]} /></svg>
 }
 
+const DEFAULT_SHORTCUTS: Record<string, string> = {
+  new_tab: 'Ctrl+T', close_tab: 'Ctrl+W', reopen_closed: 'Ctrl+Shift+T', find: 'Ctrl+F',
+  downloads_popup: 'Ctrl+J', history_popup: 'Ctrl+H', private_tab: 'Ctrl+Shift+N',
+  address_focus: 'Ctrl+L', tab_search: 'Ctrl+Shift+A', toggle_bookmark_bar: 'Ctrl+Shift+B',
+  clear_data: 'Ctrl+Shift+Delete',
+}
+function chordOf(e: KeyboardEvent): string {
+  const p: string[] = []
+  if (e.ctrlKey) p.push('Ctrl'); if (e.altKey) p.push('Alt'); if (e.shiftKey) p.push('Shift')
+  p.push(e.key.length === 1 ? e.key.toUpperCase() : e.key)
+  return p.join('+')
+}
+function countText(text: string, q: string): number {
+  if (!q) return 0
+  const t = text.toLowerCase(), s = q.toLowerCase(); let n = 0, i = 0
+  while ((i = t.indexOf(s, i)) >= 0) { n++; i += s.length }
+  return n
+}
+
+const INTRO_STEPS = ['欢迎使用 Ehone Browser 3.0', '地址栏搜索与 7 个搜索引擎', '标签页与快捷键', '隐私与数据都在本地']
+function IntroWizard({ onDone }: { onDone: () => void }) {
+  const [step, setStep] = useState(0)
+  const next = async () => {
+    await introNext()
+    if (step >= 3) { await introComplete(); onDone(); setStep(0) } else setStep(step + 1)
+  }
+  return <div className="eh-intro-mask" data-testid="intro-wizard">
+    <div className="eh-intro">
+      <div className="eh-intro-step" data-testid="intro-step">{step + 1} / 4</div>
+      <h2>{INTRO_STEPS[step]}</h2>
+      <p>第 {step + 1} 步，共 4 步。</p>
+      <button data-testid="intro-next" onClick={() => void next()}>{step >= 3 ? '开始使用' : '下一步'}</button>
+      {step > 0 && <button onClick={() => setStep(step - 1)}>上一步</button>}
+    </div>
+  </div>
+}
+
 export default function App() {
   const [snap, setSnap] = useState<BrowserSnapshot | null>(null)
   const [draft, setDraft] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [bm, setBm] = useState<any[]>([])
+  const [ctx, setCtx] = useState<{ x: number; y: number; kind: string; tabId?: number } | null>(null)
+  const [ctxItems, setCtxItems] = useState<string[]>([])
+  const [findOpen, setFindOpen] = useState(false)
+  const [findText, setFindText] = useState('')
+  const [findCount, setFindCount] = useState(0)
+  const [shortcutMap, setShortcutMap] = useState<Record<string, string>>({})
+  const [introHidden, setIntroHidden] = useState(false)
   const editing = useRef(false)
+  const omniboxRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -40,10 +93,20 @@ export default function App() {
 
   const tabs = snap?.tabs ?? []
   const active = useMemo(() => tabs.find((t) => t.id === snap?.active) ?? null, [tabs, snap?.active])
+  const settings = (snap?.settings ?? {}) as Record<string, any>
+  const showBookmarkBar = settings.show_bookmark_bar !== false
+  const shortcuts = useMemo(() => ({ ...DEFAULT_SHORTCUTS, ...(shortcutMap || {}) }), [shortcutMap])
+
+  useEffect(() => { if (!editing.current) setDraft(active?.kind === 'web' ? active.url : '') }, [active?.id, active?.kind, active?.url])
 
   useEffect(() => {
-    if (!editing.current) setDraft(active?.kind === 'web' ? active.url : '')
-  }, [active?.id, active?.kind, active?.url])
+    document.documentElement.setAttribute('data-theme', snap?.theme === 'dark' ? 'dark' : 'light')
+    document.documentElement.style.setProperty('--eh-font-size', String(settings.font_size ?? 14) + 'px')
+    document.documentElement.style.setProperty('--eh-font-family', settings.custom_font_family || '')
+  }, [snap?.theme, settings.font_size, settings.custom_font_family])
+
+  useEffect(() => { if (showBookmarkBar) { bookmarkBarItems(60).then((x) => setBm(Array.isArray(x) ? x : [])).catch(() => {}) } else setBm([]) }, [showBookmarkBar, snap?.tabs.length])
+  useEffect(() => { shortcutsEffective().then((x) => { if (x && typeof x === 'object' && !Array.isArray(x)) setShortcutMap(x as Record<string, string>) }).catch(() => {}) }, [])
 
   const run = async (f: () => Promise<unknown>) => {
     if (busy) return
@@ -52,15 +115,40 @@ export default function App() {
     finally { setBusy(false) }
   }
   const openPage = (page: string) => run(() => openInternal(page))
+  const commit = async (text: string) => { if (!text.trim()) return; await run(() => omniboxCommit(text)); editing.current = false }
 
-  const commit = async (text: string) => {
-    if (!text.trim()) return
-    await run(() => omniboxCommit(text))
-    editing.current = false
-  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F11') { e.preventDefault(); void run(() => windowToggleFullscreen()); return }
+      if (e.ctrlKey && (e.key === '+' || e.key === '=')) { e.preventDefault(); if (active) void run(() => zoomStep(active.id, 1)); return }
+      if (e.ctrlKey && e.key === '-') { e.preventDefault(); if (active) void run(() => zoomStep(active.id, -1)); return }
+      if (e.ctrlKey && e.key === '0') { e.preventDefault(); if (active) void run(() => zoomReset(active.id)); return }
+      const hit = Object.entries(shortcuts).find(([, v]) => v === chordOf(e))
+      if (!hit) return
+      const act = hit[0]
+      if (!['new_tab', 'close_tab', 'reopen_closed', 'find', 'downloads_popup', 'history_popup', 'address_focus', 'tab_search', 'toggle_bookmark_bar'].includes(act)) return
+      e.preventDefault()
+      if (act === 'new_tab') void run(() => tabsCreate(null, false))
+      else if (act === 'close_tab' && active) void run(() => tabsClose(active.id))
+      else if (act === 'reopen_closed') void run(() => tabsReopenClosed())
+      else if (act === 'find') setFindOpen(true)
+      else if (act === 'downloads_popup') openPage('downloads')
+      else if (act === 'history_popup') openPage('history')
+      else if (act === 'address_focus' || act === 'tab_search') omniboxRef.current?.focus()
+      else if (act === 'toggle_bookmark_bar') void run(() => settingsSetPatch({ show_bookmark_bar: !showBookmarkBar }))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shortcuts, active, showBookmarkBar])
+
+  useEffect(() => { if (!findOpen) { setFindCount(0); return } setFindCount(countText(document.body.innerText, findText)) }, [findText, findOpen])
+
+  useEffect(() => { if (!ctx) return; contextMenuModel(ctx.kind).then((m) => setCtxItems(Array.isArray(m?.items) ? m.items : [])).catch(() => setCtxItems([])) }, [ctx])
+
+  const openCtx = (e: React.MouseEvent, kind: string, tabId?: number) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind, tabId }) }
 
   return (
-    <div className="eh-app">
+    <div className={'eh-app' + (settings.vertical_tabs ? ' eh-vertical' : '')}>
       <div className="eh-tabstrip" role="tablist" aria-label="标签页">
         <button className="eh-newtab-btn" data-testid="tab-add" aria-label="新建标签页" title="新建标签页 (Ctrl+T)" onClick={() => void run(() => tabsCreate(null, false))}>+</button>
         <div className="eh-tabs">
@@ -70,10 +158,17 @@ export default function App() {
               role="tab"
               aria-selected={t.id === snap?.active}
               data-testid={`tab-${t.id}`}
-              className={'eh-tab' + (t.id === snap?.active ? ' eh-tab-active' : '')}
+              className={'eh-tab' + (t.id === snap?.active ? ' eh-tab-active' : '') + (t.pinned ? ' eh-tab-pinned' : '')}
               title={t.url || t.title}
               onClick={() => void run(() => tabsActivate(t.id))}
+              onContextMenu={(e) => openCtx(e, 'tab', t.id)}
+              draggable
+              onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(t.id)) }}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => { e.preventDefault(); const id = Number(e.dataTransfer.getData('text/plain')); if (id) void run(() => tabsReorder(id, t.index)) }}
             >
+              {t.pinned && <span className="eh-tab-pin" aria-label="已固定">★</span>}
+              {t.muted && <span className="eh-tab-muted" aria-label="已静音">♪×</span>}
               <span className="eh-tab-title">{t.title || (t.kind === 'newtab' ? '新标签页' : t.url) || '新标签页'}</span>
               <button className="eh-tab-close" aria-label="关闭标签页" onClick={(e) => { e.stopPropagation(); void run(() => tabsClose(t.id)) }}>×</button>
             </div>
@@ -93,6 +188,7 @@ export default function App() {
             <Icon name={active?.kind === 'web' && active.url.startsWith('https://') ? 'lock' : 'warn'} />
           </span>
           <input
+            ref={omniboxRef}
             className="eh-omni-input"
             data-testid="omnibox"
             value={draft}
@@ -105,18 +201,47 @@ export default function App() {
           />
         </form>
 
+        <button className="eh-iconbtn" data-testid="bookmark-star" aria-label="收藏当前页" title="收藏当前页" onClick={() => void run(() => bookmarkToggleCurrent())}>☆</button>
         <button className="eh-iconbtn" aria-label="下载" title="下载" onClick={() => openPage('downloads')}>↓</button>
         <button className="eh-iconbtn" aria-label="历史记录" title="历史记录" onClick={() => openPage('history')}>◷</button>
         <button className="eh-iconbtn" aria-label="收藏" title="收藏" onClick={() => openPage('bookmarks')}>☆</button>
         <button className="eh-iconbtn" aria-label="设置" title="设置" onClick={() => openPage('settings')}>⚙</button>
       </div>
 
+      {showBookmarkBar && (
+        <div className="eh-bookmarkbar" data-testid="bookmark-bar" role="toolbar" aria-label="收藏栏">
+          {bm.slice(0, 60).map((b, i) => (
+            <button key={i} className="eh-bm-item" title={b.url} onClick={() => void run(() => omniboxCommit(b.url))} onContextMenu={(e) => openCtx(e, 'bookmark')}>
+              <span className="eh-bm-ico">★</span><span className="eh-bm-title">{b.title || b.url}</span>
+            </button>
+          ))}
+          {bm.length === 0 && <span className="eh-bm-empty">暂无收藏</span>}
+        </div>
+      )}
+
       {err ? <div data-testid="error-bar" style={{color: 'var(--error)', fontSize: 12, padding: '2px 8px'}}>命令错误: {err}</div> : null}
-      <div className="eh-content">
+      <div className="eh-content" style={{ top: showBookmarkBar ? 118 : 88 }}>
         {active?.kind === 'newtab' && <NewTabPage onSearch={(q) => commit(q)} onOpenPage={openPage} />}
         {active?.kind === 'web' && <div className="eh-content-placeholder">网站内容由 WebView2 content controller 承载（child HWND 覆盖此区域）</div>}
         {active?.kind === 'internal' && <InternalPage key={active.id} page={active.page ?? 'settings'} />}
       </div>
+
+      {findOpen && (
+        <div className="eh-findbar" data-testid="find-bar">
+          <input data-testid="find-input" aria-label="页内查找" value={findText} onChange={(e) => setFindText(e.target.value)} placeholder="在页面中查找" />
+          <span data-testid="find-count">{findCount === 0 ? '0/0' : `1/${findCount}`}</span>
+          <button onClick={() => setFindText('')} aria-label="清除">×</button>
+          <button onClick={() => setFindOpen(false)} aria-label="关闭查找">关闭</button>
+        </div>
+      )}
+
+      {ctx && (<div className="eh-ctxmenu" data-testid="context-menu" style={{ left: ctx.x, top: ctx.y }} onMouseLeave={() => setCtx(null)}>
+        {ctxItems.map((it, i) => (
+          <button key={i} className="eh-ctxitem" onClick={() => { setCtx(null); if (ctx.kind === 'tab' && ctx.tabId && it.includes('固定')) void run(() => tabsSetPinned(ctx.tabId!, !(tabs.find((t) => t.id === ctx.tabId)?.pinned ?? false))); else if (ctx.kind === 'tab' && ctx.tabId && it.includes('静音')) void run(() => tabsToggleMute(ctx.tabId!)); else if (ctx.kind === 'tab' && ctx.tabId && it.includes('复制标签页')) void run(() => tabsDuplicate(ctx.tabId!)); else if (ctx.kind === 'tab' && it.includes('重新打开')) void run(() => tabsReopenClosed()) }}>{it}</button>
+        ))}
+      </div>)}
+
+      {snap && settings.intro_completed === false && !introHidden && <IntroWizard onDone={() => setIntroHidden(true)} />}
     </div>
   )
 }

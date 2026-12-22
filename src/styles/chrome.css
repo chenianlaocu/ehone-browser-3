@@ -38,3 +38,22 @@ body { overflow: hidden; font-family: var(--font-sans); background: var(--eh-win
 /* ---------- Content area (below the 88px chrome) ---------- */
 .eh-content { position: absolute; left: 0; right: 0; top: 88px; bottom: 0; overflow: auto; background: var(--bg); }
 .eh-content-placeholder { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-light); font-size: 13px; }
+/* ---------- S3 chrome additions ---------- */
+body { font-size: var(--eh-font-size, 14px); }
+.eh-tab-pin, .eh-tab-muted { font-size: 11px; color: var(--text-light); flex: 0 0 auto; }
+.eh-tab.eh-tab-pinned { flex: 0 0 60px; min-width: 60px; max-width: 60px; }
+.eh-bookmarkbar { flex: 0 0 30px; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--eh-chrome-bg); border-bottom: 1px solid var(--eh-chrome-border); overflow: hidden; }
+.eh-bm-item { height: 24px; border: none; border-radius: 4px; background: transparent; color: var(--text); font-size: .82rem; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; max-width: 200px; cursor: pointer; }
+.eh-bm-item:hover { background: var(--eh-hover); }
+.eh-bm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eh-bm-ico { font-size: 11px; color: var(--primary); }
+.eh-bm-empty { color: var(--text-faint); font-size: 12px; }
+.eh-findbar { position: absolute; right: 16px; top: 98px; z-index: 50; width: 340px; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-lg); }
+.eh-findbar input { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); padding: 4px 6px; }
+.eh-ctxmenu { position: fixed; z-index: 100; min-width: 180px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); display: flex; flex-direction: column; }
+.eh-ctxitem { min-height: 32px; text-align: left; border: none; border-radius: 4px; background: transparent; color: var(--text); padding: 0 8px; font-size: 13px; cursor: pointer; }
+.eh-ctxitem:hover { background: var(--eh-hover); }
+.eh-intro-mask { position: fixed; inset: 0; z-index: 1200; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; }
+.eh-intro { width: 420px; max-width: 90vw; padding: 24px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg); color: var(--text); }
+.eh-intro-step { font-size: 12px; color: var(--text-light); }
+.eh-vertical .eh-tabstrip { flex-direction: column; align-items: stretch; width: 220px; height: auto; flex: 1 1 auto; }

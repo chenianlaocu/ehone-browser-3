@@ -7,6 +7,7 @@
 mod commands;
 mod selftest;
 mod selftest_s2;
+mod selftest_s3;
 mod state;
 
 use tauri::Manager;
@@ -34,6 +35,23 @@ fn main() {
             commands::history_clear,
             commands::open_internal,
             commands::s2_selftest_ipc_log,
+            commands::tabs_set_pinned,
+            commands::tabs_toggle_mute,
+            commands::tabs_duplicate,
+            commands::tabs_reopen_closed,
+            commands::tabs_reorder,
+            commands::tab_preview,
+            commands::zoom_set,
+            commands::zoom_step,
+            commands::zoom_reset,
+            commands::bookmark_bar_items,
+            commands::bookmark_toggle_current,
+            commands::context_menu_model,
+            commands::shortcuts_check,
+            commands::shortcuts_effective,
+            commands::intro_next,
+            commands::intro_complete,
+            commands::window_toggle_fullscreen,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");
@@ -43,6 +61,7 @@ fn main() {
             state::init(app.handle().clone(), hwnd.0 as isize, content_top_px).expect("state init");
             selftest::maybe_start(app.handle().clone());
             selftest_s2::maybe_start(app.handle().clone());
+            selftest_s3::maybe_start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

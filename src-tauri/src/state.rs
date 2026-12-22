@@ -17,6 +17,8 @@ use ehone_store::{SessionTab, Store};
 
 /// Chrome (tab strip 40 + toolbar 48) consumes the top 88 CSS px of the window.
 pub const CONTENT_TOP_CSS: f64 = 88.0;
+/// S3 bookmark bar adds 30 CSS px below the toolbar while `show_bookmark_bar` is on.
+pub const BOOKMARK_BAR_CSS: f64 = 30.0;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -33,6 +35,9 @@ pub struct TabRec {
     pub loading: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    pub pinned: bool,
+    pub muted: bool,
+    pub zoom: f64,
 }
 
 #[derive(Serialize, Clone)]
@@ -51,6 +56,7 @@ pub struct TabSnapshot {
     pub favicon: Option<String>,
     pub pinned: bool,
     pub muted: bool,
+    pub zoom: f64,
 }
 
 #[derive(Serialize, Clone)]
@@ -60,6 +66,20 @@ pub struct BrowserSnapshot {
     pub active: Option<u64>,
     pub window_id: u64,
     pub runtime_version: String,
+    pub settings: Value,
+    pub theme: String,
+    pub fullscreen: bool,
+}
+
+#[derive(Clone)]
+struct ClosedTab {
+    kind: TabKind,
+    page: Option<String>,
+    url: String,
+    title: String,
+    pinned: bool,
+    muted: bool,
+    zoom: f64,
 }
 
 pub struct AppState {
@@ -72,6 +92,10 @@ pub struct AppState {
     pub settings: Value,
     pub autocomplete: AutocompleteIndex,
     suppress_persist: bool,
+    closed_tabs: Vec<ClosedTab>,
+    pub fullscreen: bool,
+    pub intro_step: u32,
+    scale: f64,
 }
 
 thread_local! {
@@ -137,7 +161,7 @@ fn pump_events() {
 pub fn snapshot() -> BrowserSnapshot {
     STATE.with(|c| match c.borrow().as_ref() {
         Some(st) => st.snapshot(),
-        None => BrowserSnapshot { tabs: vec![], active: None, window_id: 1, runtime_version: String::new() },
+        None => BrowserSnapshot { tabs: vec![], active: None, window_id: 1, runtime_version: String::new(), settings: Value::Null, theme: "light".to_string(), fullscreen: false },
     })
 }
 
@@ -198,7 +222,9 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     let dir = v3_dir();
     let store = Store::open(&dir.join("ehone.db")).map_err(|e| e.to_string())?;
     let settings = load_settings(&store);
-    let mut engine = Engine::new(main_hwnd, content_top_px, Box::new(on_engine_event))?;
+    let scale = content_top_px as f64 / CONTENT_TOP_CSS;
+    let top_px = (chrome_top_css(&settings) * scale).round() as i32;
+    let mut engine = Engine::new(main_hwnd, top_px, Box::new(on_engine_event))?;
 
     let restore = settings.get("restore_last_session").and_then(|v| v.as_bool()).unwrap_or(true);
     let rows = if restore { store.session_load(1).unwrap_or_default() } else { Vec::new() };
@@ -216,7 +242,7 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
             } else if r.url.starts_with("http://") || r.url.starts_with("https://") || r.url.starts_with("file://") {
                 (TabKind::Web, None, r.url.clone(), String::new())
             } else { (TabKind::NewTab, None, String::new(), "新标签页".to_string()) };
-            tabs.push(TabRec { id, kind, page, url, title, loading: false, can_go_back: false, can_go_forward: false });
+            tabs.push(TabRec { id, kind, page, url, title, loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
             if r.active && active_id.is_none() { active_id = Some(id); }
             id += 1;
         }
@@ -227,14 +253,14 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
         }}
     }
     if tabs.is_empty() {
-        tabs.push(TabRec { id: 1, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页".to_string(), loading: false, can_go_back: false, can_go_forward: false });
+        tabs.push(TabRec { id: 1, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页".to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
         active_id = Some(1);
     }
     let next_id = tabs.iter().map(|t| t.id).max().unwrap_or(0) + 1;
     let active = active_id.or(Some(tabs[0].id));
     if let Some(a) = active { if let Some(i) = tabs.iter().position(|t| t.id == a) { if tabs[i].kind == TabKind::Web { engine.set_active(Some(a)); } else { engine.set_active(None); } } }
 
-    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false };
+    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, scale };
     st.refresh_autocomplete();
     let _ = APP.set(app);
     STATE.with(|c| *c.borrow_mut() = Some(st));
@@ -242,9 +268,22 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     Ok(())
 }
 
+pub fn chrome_top_css(settings: &Value) -> f64 {
+    CONTENT_TOP_CSS + if settings.get("show_bookmark_bar").and_then(|v| v.as_bool()).unwrap_or(true) { BOOKMARK_BAR_CSS } else { 0.0 }
+}
+
+pub fn theme_from_settings(settings: &Value) -> String {
+    let mode = settings.get("theme_mode").and_then(|v| v.as_str()).unwrap_or("system");
+    let start = settings.get("theme_schedule_start").and_then(|v| v.as_str()).unwrap_or("20:00");
+    let end = settings.get("theme_schedule_end").and_then(|v| v.as_str()).unwrap_or("07:00");
+    let now_min = ((now_unix() % 86400) / 60) as u32;
+    ehone_core::theme::resolve_theme(mode, false, now_min, start, end).to_string()
+}
+
 pub fn resize(scale: f64) {
     STATE.with(|c| { if let Ok(mut g) = c.try_borrow_mut() { if let Some(st) = g.as_mut() {
-        st.engine.set_content_top((CONTENT_TOP_CSS * scale).round() as i32); st.engine.resize();
+        st.scale = scale;
+        st.engine.set_content_top((chrome_top_css(&st.settings) * scale).round() as i32); st.engine.resize();
     }}});
 }
 
@@ -255,9 +294,9 @@ impl AppState {
             kind: match t.kind { TabKind::Web => "web", TabKind::NewTab => "newtab", TabKind::Internal => "internal" },
             page: t.page.clone(), url: t.url.clone(), title: t.title.clone(), loading: t.loading,
             can_go_back: t.can_go_back, can_go_forward: t.can_go_forward,
-            private_: false, favicon: None, pinned: false, muted: false,
+            private_: false, favicon: None, pinned: t.pinned, muted: t.muted, zoom: t.zoom,
         }).collect();
-        BrowserSnapshot { tabs, active: self.active, window_id: 1, runtime_version: self.runtime_version.clone() }
+        BrowserSnapshot { tabs, active: self.active, window_id: 1, runtime_version: self.runtime_version.clone(), settings: self.settings.clone(), theme: theme_from_settings(&self.settings), fullscreen: self.fullscreen }
     }
 
     fn index_of(&self, id: u64) -> Option<usize> { self.tabs.iter().position(|t| t.id == id) }
@@ -310,7 +349,7 @@ impl AppState {
 
     fn make_newtab(&mut self) -> u64 {
         let id = self.next_id; self.next_id += 1;
-        self.tabs.push(TabRec { id, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页".to_string(), loading: false, can_go_back: false, can_go_forward: false });
+        self.tabs.push(TabRec { id, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页".to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
         id
     }
 
@@ -324,7 +363,7 @@ impl AppState {
     pub fn create_tab(&mut self, url: Option<String>, background: bool) -> Result<u64, String> {
         if let Some(u) = url {
             let id = self.next_id; self.next_id += 1;
-            self.tabs.push(TabRec { id, kind: TabKind::Web, page: None, url: u.clone(), title: String::new(), loading: true, can_go_back: false, can_go_forward: false });
+            self.tabs.push(TabRec { id, kind: TabKind::Web, page: None, url: u.clone(), title: String::new(), loading: true, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
             if !background { self.active = Some(id); }
             schedule_create_engine_tab(id, &u);
             Ok(id)
@@ -335,7 +374,11 @@ impl AppState {
 
     pub fn close_tab(&mut self, id: u64) -> Result<(), String> {
         let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        if self.tabs[i].pinned { return Err("已固定标签页不能关闭，请先取消固定".to_string()); }
         let was_active = self.active == Some(id);
+        { let t = &self.tabs[i];
+          self.closed_tabs.push(ClosedTab { kind: t.kind, page: t.page.clone(), url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, muted: t.muted, zoom: t.zoom });
+          if self.closed_tabs.len() > 20 { self.closed_tabs.remove(0); } }
         self.tabs.remove(i);
         if self.engine.has_tab(id) { self.engine.close_tab(id); }
         if self.tabs.is_empty() { let nid = self.make_newtab(); self.active = Some(nid); self.engine.set_active(None); return Ok(()); }
@@ -343,6 +386,87 @@ impl AppState {
         Ok(())
     }
 
+    pub fn set_pinned(&mut self, id: u64, pinned: bool) -> Result<(), String> {
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        self.tabs[i].pinned = pinned; Ok(())
+    }
+    pub fn toggle_mute(&mut self, id: u64) -> Result<bool, String> {
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        self.tabs[i].muted = !self.tabs[i].muted; Ok(self.tabs[i].muted)
+    }
+    pub fn duplicate_tab(&mut self, id: u64) -> Result<u64, String> {
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        let (kind, page, url, title, zoom) = (self.tabs[i].kind, self.tabs[i].page.clone(), self.tabs[i].url.clone(), self.tabs[i].title.clone(), self.tabs[i].zoom);
+        let nid = self.next_id; self.next_id += 1;
+        self.tabs.push(TabRec { id: nid, kind, page, url: url.clone(), title, loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom });
+        if kind == TabKind::Web && !url.is_empty() { schedule_create_engine_tab(nid, &url); }
+        self.activate(nid)?;
+        Ok(nid)
+    }
+    pub fn reopen_closed_tab(&mut self) -> Option<u64> {
+        let c = self.closed_tabs.pop()?;
+        let id = self.next_id; self.next_id += 1;
+        self.tabs.push(TabRec { id, kind: c.kind, page: c.page.clone(), url: c.url.clone(), title: c.title.clone(), loading: false, can_go_back: false, can_go_forward: false, pinned: c.pinned, muted: c.muted, zoom: c.zoom });
+        if c.kind == TabKind::Web && !c.url.is_empty() { schedule_create_engine_tab(id, &c.url); }
+        let _ = self.activate(id);
+        Some(id)
+    }
+    pub fn reorder_tab(&mut self, id: u64, to_index: usize) -> Result<(), String> {
+        let from = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        let to = to_index.min(self.tabs.len().saturating_sub(1));
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        Ok(())
+    }
+    pub fn tab_preview(&self, id: u64) -> Value {
+        match self.index_of(id) { Some(i) => { let t = &self.tabs[i]; json!({"id": id, "title": t.title, "url": t.url, "kind": match t.kind { TabKind::Web=>"web", TabKind::NewTab=>"newtab", TabKind::Internal=>"internal" }, "loading": t.loading, "pinned": t.pinned, "muted": t.muted, "zoom": t.zoom}) }, None => Value::Null }
+    }
+    pub fn set_zoom(&mut self, id: u64, z: f64) -> Result<f64, String> {
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        let zz = z.clamp(0.5, 2.5); self.tabs[i].zoom = zz;
+        if self.tabs[i].kind == TabKind::Web { let _ = self.engine.set_zoom(id, zz); }
+        Ok(zz)
+    }
+    pub fn zoom_step(&mut self, id: u64, dir: i32) -> Result<f64, String> {
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        let z = self.tabs[i].zoom;
+        let nz = if dir > 0 { z * 1.1 } else if dir < 0 { z * 0.9 } else { 1.0 };
+        self.set_zoom(id, nz)
+    }
+    pub fn bookmark_bar_items(&self, limit: usize) -> Vec<Value> {
+        let mut v = self.store.bookmarks_list().unwrap_or_default();
+        v.truncate(limit.min(60));
+        v.into_iter().filter_map(|b| serde_json::to_value(b).ok()).collect()
+    }
+    pub fn toggle_bookmark_current(&mut self) -> Result<bool, String> {
+        let id = self.active.ok_or_else(|| "no active tab".to_string())?;
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        let url = self.tabs[i].url.clone();
+        if self.tabs[i].kind != TabKind::Web || url.is_empty() { return Err("当前页面不可收藏".to_string()); }
+        let list = self.store.bookmarks_list().unwrap_or_default();
+        if let Some(b) = list.iter().find(|b| b.url == url) {
+            self.store.bookmark_delete(b.id).map_err(|e| e.to_string())?;
+            self.refresh_autocomplete(); Ok(false)
+        } else {
+            let title = if self.tabs[i].title.is_empty() { url.clone() } else { self.tabs[i].title.clone() };
+            self.store.bookmark_add(&title, &url, "", now_unix()).map_err(|e| e.to_string())?;
+            self.refresh_autocomplete(); Ok(true)
+        }
+    }
+    pub fn context_menu_model(&self, kind: &str) -> Value {
+        let items: Vec<&str> = match kind {
+            "link" => vec!["在新标签页中打开", "复制链接地址", "在系统浏览器中打开"],
+            "image" => vec!["图片另存为", "复制图片地址", "在新标签页中打开图片"],
+            "edit" => vec!["撤销", "重做", "剪切", "复制", "粘贴", "删除", "全选"],
+            "page" => vec!["后退", "前进", "重新加载", "查看页面源代码", "打印…", "截图"],
+            "tab" => vec!["固定/取消固定", "静音/取消静音", "复制标签页", "重新打开已关闭标签页"],
+            _ => vec!["新建标签页", "后退", "前进", "重新加载"],
+        };
+        json!({"kind": kind, "items": items})
+    }
+    pub fn set_fullscreen(&mut self, on: bool) -> bool { self.fullscreen = on; on }
+    pub fn intro_next(&mut self) -> u32 { self.intro_step = (self.intro_step + 1).min(3); self.intro_step }
+    pub fn intro_complete(&mut self) -> Result<(), String> { self.intro_step = 0; let _ = self.settings_set_patch(json!({"intro_completed": true}))?; Ok(()) }
     pub fn open_internal(&mut self, page: &str, background: bool) -> Result<u64, String> {
         if page == "newtab" { return self.create_tab(None, background); }
         if !allowed_internal(page) { return Err(format!("unknown internal page {page}")); }
@@ -350,7 +474,7 @@ impl AppState {
             let id = self.tabs[i].id; if !background { self.activate(id)?; } return Ok(id);
         }
         let id = self.next_id; self.next_id += 1;
-        self.tabs.push(TabRec { id, kind: TabKind::Internal, page: Some(page.to_string()), url: format!("ehone://{page}"), title: internal_title(page).to_string(), loading: false, can_go_back: false, can_go_forward: false });
+        self.tabs.push(TabRec { id, kind: TabKind::Internal, page: Some(page.to_string()), url: format!("ehone://{page}"), title: internal_title(page).to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
         if !background { self.activate(id)?; }
         Ok(id)
     }
@@ -397,6 +521,8 @@ impl AppState {
             if let Err(e) = self.store.settings_replace_all(o) { return Err(format!("settings write failed: {e}")); }
         }
         self.settings = newv.clone();
+        self.engine.set_content_top((chrome_top_css(&self.settings) * self.scale).round() as i32);
+        self.engine.resize();
         Ok(newv)
     }
 

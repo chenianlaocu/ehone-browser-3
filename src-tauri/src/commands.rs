@@ -108,3 +108,80 @@ pub fn open_internal(page: String, background: Option<bool>) -> Result<u64, Stri
 
 #[tauri::command]
 pub fn s2_selftest_ipc_log(value: String) { crate::selftest_s2::ipc_log(&value); }
+
+// ---------------- S3 Chrome completeness commands ----------------
+#[tauri::command]
+pub fn tabs_set_pinned(id: u64, pinned: bool) -> Result<(), String> {
+    state::with_state(|s| s.set_pinned(id, pinned)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn tabs_toggle_mute(id: u64) -> Result<bool, String> {
+    state::with_state(|s| s.toggle_mute(id)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn tabs_duplicate(id: u64) -> Result<u64, String> {
+    state::with_state(|s| s.duplicate_tab(id)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn tabs_reopen_closed() -> Option<u64> {
+    state::with_state(|s| s.reopen_closed_tab()).flatten()
+}
+#[tauri::command]
+pub fn tabs_reorder(id: u64, to_index: u32) -> Result<(), String> {
+    state::with_state(|s| s.reorder_tab(id, to_index as usize)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn tab_preview(id: u64) -> serde_json::Value {
+    state::with_state(|s| s.tab_preview(id)).unwrap_or(serde_json::Value::Null)
+}
+#[tauri::command]
+pub fn zoom_set(id: u64, factor: f64) -> Result<f64, String> {
+    state::with_state(|s| s.set_zoom(id, factor)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn zoom_step(id: u64, dir: i32) -> Result<f64, String> {
+    state::with_state(|s| s.zoom_step(id, dir)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn zoom_reset(id: u64) -> Result<f64, String> {
+    state::with_state(|s| s.set_zoom(id, 1.0)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn bookmark_bar_items(limit: Option<u32>) -> Vec<serde_json::Value> {
+    state::with_state(|s| s.bookmark_bar_items(limit.unwrap_or(60) as usize)).unwrap_or_default()
+}
+#[tauri::command]
+pub fn bookmark_toggle_current() -> Result<bool, String> {
+    state::with_state(|s| s.toggle_bookmark_current()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn context_menu_model(kind: String) -> serde_json::Value {
+    state::with_state(|s| s.context_menu_model(&kind)).unwrap_or(serde_json::Value::Null)
+}
+#[tauri::command]
+pub fn shortcuts_check(shortcuts: serde_json::Value) -> serde_json::Value {
+    let (valid, messages) = ehone_core::shortcuts::check_shortcuts(&shortcuts);
+    serde_json::json!({"valid": valid, "messages": messages})
+}
+#[tauri::command]
+pub fn shortcuts_effective() -> serde_json::Value {
+    state::with_state(|s| ehone_core::shortcuts::effective_shortcuts(&s.settings)).unwrap_or(serde_json::Value::Null)
+}
+#[tauri::command]
+pub fn intro_next() -> u32 {
+    state::with_state(|s| s.intro_next()).unwrap_or(0)
+}
+#[tauri::command]
+pub fn intro_complete() -> Result<(), String> {
+    state::with_state(|s| s.intro_complete()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn window_toggle_fullscreen(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri::Manager;
+    let w = app.get_webview_window("main").ok_or_else(|| "no main window".to_string())?;
+    let cur = w.is_fullscreen().unwrap_or(false);
+    let next = !cur;
+    w.set_fullscreen(next).map_err(|e| e.to_string())?;
+    let _ = state::with_state(|s| s.set_fullscreen(next));
+    Ok(next)
+}

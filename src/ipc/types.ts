@@ -14,6 +14,7 @@ export interface TabSnapshot {
   favicon: string | null
   pinned: boolean
   muted: boolean
+  zoom: number
 }
 
 export interface BrowserSnapshot {
@@ -21,4 +22,7 @@ export interface BrowserSnapshot {
   active: number | null
   windowId: number
   runtimeVersion: string
+  settings: Record<string, any>
+  theme: string
+  fullscreen: boolean
 }

@@ -28,7 +28,7 @@ const tab = (id: number, over: any = {}) => ({
   id, index: id - 1, kind: 'newtab', page: null, url: '', title: '新标签页', loading: false,
   canGoBack: false, canGoForward: false, private: false, favicon: null, pinned: false, muted: false, ...over,
 })
-const snap = (tabs: any[], active: number | null = 1) => ({ tabs, active, windowId: 1, runtimeVersion: '159.0.4402.72' })
+const snap = (tabs: any[], active: number | null = 1, settings: any = {}) => ({ tabs, active, windowId: 1, runtimeVersion: '159.0.4402.72', theme: 'light', fullscreen: false, settings: { intro_completed: true, show_bookmark_bar: true, font_size: 14, ...settings } })
 
 afterEach(() => cleanup())
 
@@ -97,5 +97,41 @@ describe('App omnibox input interaction', () => {
     await waitFor(() => expect(h.calls).toContain('invoke:omnibox_commit'))
     const idx = h.calls.indexOf('invoke:omnibox_commit')
     expect(idx).toBeGreaterThan(0)
+  })
+})
+describe('S3 Chrome completeness UI', () => {
+  it('renders the bookmark bar from bookmark_bar_items', async () => {
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => {
+      if (cmd === 'browser_snapshot') return snap([tab(1)])
+      if (cmd === 'bookmark_bar_items') return [{ title: 'B1', url: 'https://b1.test' }]
+      return undefined
+    }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('bookmark-bar').textContent).toContain('B1'))
+  })
+
+  it('Ctrl+T shortcut invokes tabs_create', async () => {
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => { if (cmd === 'browser_snapshot') return snap([tab(1)]); return undefined }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('tab-add')).toBeTruthy())
+    fireEvent.keyDown(window, { key: 't', ctrlKey: true })
+    await waitFor(() => expect(h.calls).toContain('invoke:tabs_create'))
+  })
+
+  it('tab right-click shows context menu and pin item calls tabs_set_pinned', async () => {
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => {
+      if (cmd === 'browser_snapshot') return snap([tab(1)])
+      if (cmd === 'context_menu_model') return { kind: 'tab', items: ['固定/取消固定'] }
+      return undefined
+    }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('tab-1')).toBeTruthy())
+    fireEvent.contextMenu(screen.getByTestId('tab-1'))
+    await waitFor(() => expect(screen.getByTestId('context-menu')).toBeTruthy())
+    fireEvent.click(screen.getByText('固定/取消固定'))
+    await waitFor(() => expect(h.calls).toContain('invoke:tabs_set_pinned'))
   })
 })

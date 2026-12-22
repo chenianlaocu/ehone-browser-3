@@ -2,7 +2,7 @@
 
 Remote: https://github.com/chenianlaocu/ehone-browser-3 (private)
 
-状态：**S2（数据底座）— 已达成（2026-12-22，等 review）**。S0/S1 已达成。
+状态：**S3（Chrome 完整度）— 已达成（2026-12-22）**。S0/S1/S2 已达成。
 
 S0 结论（详见 docs/S0-SPIKE-REPORT.md）：
 - ADR-001 接受 **方案 B：Tauri 窗口壳 + 直接 WebView2 COM**（每个 tab 一个 CoreWebView2Controller；Tauri `unstable` child webview 不用）。
@@ -60,3 +60,7 @@ pm run build → dist/）
 ## 2026-12-22 S1–S2 remaining fixes
 - 7 项全修（含 150% DPI、npm run verify）→ docs/S1-S2-REMAINING-FIX-COMPLETION.md
 - 前端入口：npm run typecheck | npm run lint | npm run test | npm run verify
+
+## S3（Chrome 完整度，2026-12-22）
+- tab full（pin/mute/duplicate/reopen/reorder/preview/vertical）；书签栏；context_menu_model；shortcuts+conflict；find/zoom/fullscreen；theme 4+schedule；Intro 4步；font_size/custom_font_family
+- 验收：docs/S3-VERIFICATION.md（AC-13~20）；驱动 tests/s3/run-s3-autotest.ps1；主题截图 tests/s3/out/screenshots/s3-theme-{light,dark}.png

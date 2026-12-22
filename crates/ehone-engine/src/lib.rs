@@ -448,6 +448,11 @@ impl Engine {
         unsafe { t.webview.Stop() }.map_err(e2s)
     }
 
+    pub fn set_zoom(&self, id: u64, zoom: f64) -> Result<(), String> {
+        let t = self.tabs.get(&id).ok_or_else(|| format!("no tab {id}"))?;
+        unsafe { t.controller.SetZoomFactor(zoom) }.map_err(e2s)
+    }
+
     pub fn history_state(&self, id: u64) -> (bool, bool) {
         if let Some(t) = self.tabs.get(&id) {
             let mut b = BOOL(0);

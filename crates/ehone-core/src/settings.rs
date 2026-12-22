@@ -13,6 +13,7 @@ pub fn default_settings() -> Value {
         "search_engine": "bing",
         "restore_last_session": true,
         "default_zoom": 1.05,
+        "font_size": 14,
         "show_bookmark_bar": true,
         "vertical_tabs": false,
         "vertical_tabs_collapsed": false,
@@ -64,6 +65,8 @@ pub fn normalize(data: &Value) -> Value {
     }
     let z = out.get("default_zoom").and_then(|v| v.as_f64()).unwrap_or(1.05);
     out.insert("default_zoom".into(), json!(z.clamp(0.5, 2.5)));
+    let fs = out.get("font_size").and_then(|v| v.as_f64()).unwrap_or(14.0);
+    out.insert("font_size".into(), json!(fs.clamp(10.0, 24.0)));
     // legacy follow_system_theme -> theme_mode
     if !data.as_object().map(|o| o.contains_key("theme_mode")).unwrap_or(false) {
         let follow = out.get("follow_system_theme").and_then(|v| v.as_bool()).unwrap_or(true);

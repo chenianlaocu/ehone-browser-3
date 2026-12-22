@@ -119,19 +119,19 @@ try {
   $m1=[Dpi150Probe]::Measure($hwnd)
   Log "DPI150_AFTER_START $m1 winRect=$([Dpi150Probe]::WinRect($hwnd))"
   if ($m1 -notmatch 'dpi=144 ') { $ok=$false; Log 'DPI150_FAIL dpi != 144' }
-  if ($m1 -notmatch 'topOffset=132') { $ok=$false; Log 'DPI150_FAIL topOffset != 132' }
+  if ($m1 -notmatch 'topOffset=177') { $ok=$false; Log 'DPI150_FAIL topOffset != 177' }
 
   $r=[Dpi150Probe]::Move($hwnd, 100, 40, 1200, 800); Start-Sleep -Milliseconds 800
   $m2=[Dpi150Probe]::Measure($hwnd)
   Log "DPI150_AFTER_RESIZE_1 $m2 winRect=$([Dpi150Probe]::WinRect($hwnd)) moveRet=$r"
-  if ($m2 -notmatch 'topOffset=132') { $ok=$false; Log 'DPI150_FAIL topOffset after resize1 != 132' }
-  if ($m2 -match 'client=(\d+)x(\d+) child=(\d+)x(\d+) topOffset=(\d+)') { $cw=[int]$Matches[1]; $ch=[int]$Matches[2]; $cwid=[int]$Matches[3]; $chei=[int]$Matches[4]; if ($cwid -ne $cw -or $chei -ne ($ch-132)) { $ok=$false; Log "DPI150_FAIL size mismatch client=${cw}x${ch} child=${cwid}x${chei}" } } else { $ok=$false; Log 'DPI150_FAIL cannot parse measure2' }
+  if ($m2 -notmatch 'topOffset=177') { $ok=$false; Log 'DPI150_FAIL topOffset after resize1 != 177' }
+  if ($m2 -match 'client=(\d+)x(\d+) child=(\d+)x(\d+) topOffset=(\d+)') { $cw=[int]$Matches[1]; $ch=[int]$Matches[2]; $cwid=[int]$Matches[3]; $chei=[int]$Matches[4]; if ($cwid -ne $cw -or $chei -ne ($ch-177)) { $ok=$false; Log "DPI150_FAIL size mismatch client=${cw}x${ch} child=${cwid}x${chei}" } } else { $ok=$false; Log 'DPI150_FAIL cannot parse measure2' }
 
   $r=[Dpi150Probe]::Move($hwnd, 120, 60, 1000, 700); Start-Sleep -Milliseconds 800
   $m3=[Dpi150Probe]::Measure($hwnd)
   Log "DPI150_AFTER_RESIZE_2 $m3 winRect=$([Dpi150Probe]::WinRect($hwnd)) moveRet=$r"
-  if ($m3 -notmatch 'topOffset=132') { $ok=$false; Log 'DPI150_FAIL topOffset after resize2 != 132' }
-  if ($m3 -match 'client=(\d+)x(\d+) child=(\d+)x(\d+) topOffset=(\d+)') { $cw=[int]$Matches[1]; $ch=[int]$Matches[2]; $cwid=[int]$Matches[3]; $chei=[int]$Matches[4]; if ($cwid -ne $cw -or $chei -ne ($ch-132)) { $ok=$false; Log "DPI150_FAIL size mismatch2 client=${cw}x${ch} child=${cwid}x${chei}" } } else { $ok=$false; Log 'DPI150_FAIL cannot parse measure3' }
+  if ($m3 -notmatch 'topOffset=177') { $ok=$false; Log 'DPI150_FAIL topOffset after resize2 != 177' }
+  if ($m3 -match 'client=(\d+)x(\d+) child=(\d+)x(\d+) topOffset=(\d+)') { $cw=[int]$Matches[1]; $ch=[int]$Matches[2]; $cwid=[int]$Matches[3]; $chei=[int]$Matches[4]; if ($cwid -ne $cw -or $chei -ne ($ch-177)) { $ok=$false; Log "DPI150_FAIL size mismatch2 client=${cw}x${ch} child=${cwid}x${chei}" } } else { $ok=$false; Log 'DPI150_FAIL cannot parse measure3' }
 
   Start-Sleep -Milliseconds 300
   Shot (Join-Path $shots 's1-dpi150-probe.png')

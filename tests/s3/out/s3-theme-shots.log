@@ -1,0 +1,4 @@
+
+S3_THEME_SHOT light path=D:\Code\ehone-browser-3\tests\s3\out\screenshots\s3-theme-light.png mb=0.645
+S3_THEME_SHOT dark path=D:\Code\ehone-browser-3\tests\s3\out\screenshots\s3-theme-dark.png mb=0.17
+S3_THEME_SHOTS_DONE light=0.645 dark=0.17

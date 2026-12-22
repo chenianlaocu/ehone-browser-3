@@ -1,0 +1,3 @@
+S3_THEME_START light
+S3_THEME_READY light
+IPC_LOG {"kind":"theme","theme":"light","bg":"rgb(207, 223, 245)"}
