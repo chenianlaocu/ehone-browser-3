@@ -1,0 +1,4 @@
+[
+  {"title": "Example", "url": "https://example.com", "timestamp": 1700000000, "visit_count": 3},
+  {"title": "Rust", "url": "https://www.rust-lang.org", "timestamp": 1700001000, "visit_count": 1}
+]

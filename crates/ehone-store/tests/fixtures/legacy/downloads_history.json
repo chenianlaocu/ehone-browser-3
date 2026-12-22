@@ -1,0 +1,3 @@
+[
+  {"id": "d1", "title": "file.txt", "url": "https://example.com/f", "path": "C:\\Downloads\\file.txt", "managed_root": "C:\\Downloads", "timestamp": 1700000500, "received": 10, "total": 10, "state": "完成"}
+]

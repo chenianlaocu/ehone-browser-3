@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ehone-core", "crates/ehone-engine", "src-tauri", "spikes/wv2-spike"]
+members = ["crates/ehone-core", "crates/ehone-engine", "crates/ehone-store", "src-tauri", "spikes/wv2-spike"]
 
 [workspace.package]
 version = "0.1.0"

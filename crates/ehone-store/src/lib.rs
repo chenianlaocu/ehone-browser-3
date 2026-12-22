@@ -1,0 +1,385 @@
+//! ehone-store — SQLite data layer for Ehone Browser 3.0 (S2).
+//! Schema follows TAURI2_WEBVIEW2_REWRITE_GUIDE.md §5.2 (baseline, PRAGMA user_version).
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+pub const SCHEMA_VERSION: i64 = 1;
+pub const HISTORY_CAP: i64 = 1000;
+pub const DOWNLOADS_CAP: i64 = 500;
+
+const SCHEMA_V1: &str = r#"
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bookmarks(
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL UNIQUE,
+  folder TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS bookmarks_folder_idx ON bookmarks(folder, sort_order);
+CREATE TABLE IF NOT EXISTS history(
+  id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL, visit_count INTEGER NOT NULL DEFAULT 1,
+  last_visit_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS history_last_visit_idx ON history(last_visit_at DESC);
+CREATE TABLE IF NOT EXISTS history_visits(
+  id INTEGER PRIMARY KEY, history_id INTEGER NOT NULL REFERENCES history(id) ON DELETE CASCADE,
+  visited_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS downloads(
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, path TEXT NOT NULL,
+  managed_root TEXT NOT NULL DEFAULT '', timestamp INTEGER NOT NULL,
+  received INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL, completed_at INTEGER, error TEXT);
+CREATE INDEX IF NOT EXISTS downloads_ts_idx ON downloads(timestamp DESC);
+CREATE TABLE IF NOT EXISTS site_permissions(
+  origin TEXT NOT NULL, feature TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('allow','deny')),
+  updated_at INTEGER NOT NULL, PRIMARY KEY(origin, feature));
+CREATE TABLE IF NOT EXISTS sessions(
+  window_id INTEGER NOT NULL, tab_index INTEGER NOT NULL, url TEXT NOT NULL DEFAULT '',
+  virtual_url TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(window_id, tab_index));
+"#;
+
+pub struct Store {
+    pub conn: Connection,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bookmark {
+    pub id: i64,
+    pub title: String,
+    pub url: String,
+    pub folder: String,
+    pub sort_order: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HistoryEntry {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub visit_count: i64,
+    pub last_visit_at: i64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DownloadRow {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub path: String,
+    pub managed_root: String,
+    pub timestamp: i64,
+    pub received: i64,
+    pub total: i64,
+    pub state: String,
+    pub completed_at: Option<i64>,
+    pub error: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SessionTab {
+    pub url: String,
+    pub virtual_url: String,
+    pub active: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SessionRow {
+    pub tab_index: i64,
+    pub url: String,
+    pub virtual_url: String,
+    pub active: bool,
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Store> {
+        if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let mut s = Store { conn };
+        s.migrate()?;
+        Ok(s)
+    }
+
+    pub fn open_in_memory() -> Result<Store> {
+        let conn = Connection::open_in_memory()?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let mut s = Store { conn };
+        s.migrate()?;
+        Ok(s)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        let v: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if v == 0 {
+            self.conn.execute_batch(SCHEMA_V1)?;
+            self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            self.meta_set("schema_version", &SCHEMA_VERSION.to_string())?;
+        } else if v > SCHEMA_VERSION {
+            return Err(format!("db schema {v} newer than supported {SCHEMA_VERSION}").into());
+        }
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> Result<i64> {
+        Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+    }
+
+    pub fn meta_get(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT value FROM meta WHERE key=?1", params![key], |r| r.get(0)).optional()?)
+    }
+    pub fn meta_set(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute("INSERT INTO meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
+        Ok(())
+    }
+
+    // ---------- settings key/value ----------
+    pub fn settings_all(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self.conn.prepare("SELECT key,value FROM settings ORDER BY key")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+    pub fn settings_get_json_value(&self, key: &str) -> Result<Option<serde_json::Value>> {
+        let v: Option<String> = self.conn.query_row("SELECT value FROM settings WHERE key=?1", params![key], |r| r.get(0)).optional()?;
+        Ok(v.map(|s| serde_json::from_str(&s).unwrap_or(serde_json::Value::String(s))))
+    }
+    pub fn settings_put_json(&self, key: &str, value: &serde_json::Value) -> Result<()> {
+        self.conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value.to_string()])?;
+        Ok(())
+    }
+
+    // ---------- bookmarks ----------
+    pub fn bookmarks_list(&self) -> Result<Vec<Bookmark>> {
+        let mut st = self.conn.prepare("SELECT id,title,url,folder,sort_order,created_at,updated_at FROM bookmarks ORDER BY folder, sort_order, id")?;
+        let rows = st.query_map([], |r| Ok(Bookmark { id:r.get(0)?, title:r.get(1)?, url:r.get(2)?, folder:r.get(3)?, sort_order:r.get(4)?, created_at:r.get(5)?, updated_at:r.get(6)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+    pub fn bookmark_add(&self, title: &str, url: &str, folder: &str, ts: i64) -> Result<i64> {
+        let t = if title.trim().is_empty() { url } else { title.trim() };
+        self.conn.execute(
+            "INSERT INTO bookmarks(title,url,folder,sort_order,created_at,updated_at) VALUES(?1,?2,?3,0,?4,?4)
+             ON CONFLICT(url) DO UPDATE SET title=excluded.title, folder=excluded.folder, updated_at=excluded.updated_at",
+            params![t, url, folder, ts],
+        )?;
+        let id: i64 = self.conn.query_row("SELECT id FROM bookmarks WHERE url=?1", params![url], |r| r.get(0))?;
+        Ok(id)
+    }
+    pub fn bookmark_delete(&self, id: i64) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM bookmarks WHERE id=?1", params![id])?)
+    }
+    pub fn bookmark_count(&self) -> Result<i64> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM bookmarks", [], |r| r.get(0))?)
+    }
+
+    // ---------- history ----------
+    pub fn history_record(&self, title: &str, url: &str, ts: i64) -> Result<i64> {
+        if url.trim().is_empty() { return Ok(0); }
+        let t = if title.trim().is_empty() { url } else { title.trim() };
+        self.conn.execute(
+            "INSERT INTO history(url,title,visit_count,last_visit_at) VALUES(?1,?2,1,?3)
+             ON CONFLICT(url) DO UPDATE SET title=excluded.title, visit_count=visit_count+1, last_visit_at=excluded.last_visit_at",
+            params![url, t, ts],
+        )?;
+        let id: i64 = self.conn.query_row("SELECT id FROM history WHERE url=?1", params![url], |r| r.get(0))?;
+        self.conn.execute("INSERT INTO history_visits(history_id,visited_at) VALUES(?1,?2)", params![id, ts])?;
+        self.conn.execute("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY last_visit_at DESC, id DESC LIMIT ?1)", params![HISTORY_CAP])?;
+        Ok(id)
+    }
+    pub fn history_list(&self, limit: i64) -> Result<Vec<HistoryEntry>> {
+        let mut st = self.conn.prepare("SELECT id,url,title,visit_count,last_visit_at FROM history ORDER BY last_visit_at DESC, id DESC LIMIT ?1")?;
+        let rows = st.query_map(params![limit], |r| Ok(HistoryEntry { id:r.get(0)?, url:r.get(1)?, title:r.get(2)?, visit_count:r.get(3)?, last_visit_at:r.get(4)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+    pub fn history_delete(&self, id: i64) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history WHERE id=?1", params![id])?) }
+    pub fn history_clear(&self) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history", [])?) }
+
+    // ---------- downloads ----------
+    pub fn downloads_list(&self) -> Result<Vec<DownloadRow>> {
+        let mut st = self.conn.prepare("SELECT id,title,url,path,managed_root,timestamp,received,total,state,completed_at,error FROM downloads ORDER BY timestamp DESC")?;
+        let rows = st.query_map([], |r| Ok(DownloadRow { id:r.get(0)?, title:r.get(1)?, url:r.get(2)?, path:r.get(3)?, managed_root:r.get(4)?, timestamp:r.get(5)?, received:r.get(6)?, total:r.get(7)?, state:r.get(8)?, completed_at:r.get(9)?, error:r.get(10)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+    pub fn download_add(&self, d: &DownloadRow) -> Result<()> {
+        self.conn.execute("INSERT INTO downloads(id,title,url,path,managed_root,timestamp,received,total,state,completed_at,error) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO UPDATE SET state=excluded.state, received=excluded.received, total=excluded.total, completed_at=excluded.completed_at, error=excluded.error",
+            params![d.id,d.title,d.url,d.path,d.managed_root,d.timestamp,d.received,d.total,d.state,d.completed_at,d.error])?;
+        Ok(())
+    }
+
+    // ---------- sessions ----------
+    pub fn session_save(&self, window_id: i64, tabs: &[SessionTab]) -> Result<()> {
+        self.conn.execute("DELETE FROM sessions WHERE window_id=?1", params![window_id])?;
+        for (i, t) in tabs.iter().enumerate() {
+            self.conn.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active) VALUES(?1,?2,?3,?4,?5)",
+                params![window_id, i as i64, t.url, t.virtual_url, if t.active {1} else {0}])?;
+        }
+        Ok(())
+    }
+    pub fn session_load(&self, window_id: i64) -> Result<Vec<SessionRow>> {
+        let mut st = self.conn.prepare("SELECT tab_index,url,virtual_url,active FROM sessions WHERE window_id=?1 ORDER BY tab_index")?;
+        let rows = st.query_map(params![window_id], |r| Ok(SessionRow { tab_index:r.get(0)?, url:r.get(1)?, virtual_url:r.get(2)?, active:r.get(3)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+    pub fn session_clear(&self, window_id: i64) -> Result<()> { self.conn.execute("DELETE FROM sessions WHERE window_id=?1", params![window_id])?; Ok(()) }
+}
+
+
+fn read_json(dir: &Path, name: &str) -> Option<serde_json::Value> {
+    let p = dir.join(name);
+    let s = std::fs::read_to_string(p).ok()?;
+    serde_json::from_str(&s).ok()
+}
+
+/// Legacy v2 JSON import (read-only; one transaction; report). Guide §5.6.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LegacyReport {
+    pub bookmarks: usize,
+    pub history: usize,
+    pub downloads: usize,
+    pub settings: usize,
+    pub session_tabs: usize,
+    pub skipped: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+fn map_legacy_state(s: &str) -> &'static str {
+    match s.trim() {
+        "完成" => "completed",
+        "已取消" => "cancelled",
+        "已暂停" => "paused",
+        "中断" => "interrupted",
+        _ => "interrupted",
+    }
+}
+
+impl Store {
+    pub fn import_legacy_dir(&self, dir: &Path) -> Result<LegacyReport> {
+        let mut rep = LegacyReport::default();
+        // bookmarks
+        if let Some(v) = read_json(dir, "bookmarks.json") {
+            let arr = if let Some(a) = v.as_array() { a.clone() } else { vec![v] };
+            for it in arr {
+                let url = it.get("url").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+                if url.is_empty() { rep.skipped.push("bookmark:missing_url".into()); continue; }
+                let title = it.get("title").and_then(|x| x.as_str()).unwrap_or(&url);
+                let folder = it.get("folder").and_then(|x| x.as_str()).unwrap_or("");
+                let ts = it.get("created_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                self.bookmark_add(title, &url, folder, ts)?;
+                rep.bookmarks += 1;
+            }
+        }
+        // history
+        if let Some(v) = read_json(dir, "history.json") {
+            let arr = if let Some(a) = v.as_array() { a.clone() } else { vec![v] };
+            for it in arr {
+                let url = it.get("url").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+                if url.is_empty() { rep.skipped.push("history:missing_url".into()); continue; }
+                let title = it.get("title").and_then(|x| x.as_str()).unwrap_or(&url);
+                let ts = it.get("timestamp").and_then(|x| x.as_i64()).unwrap_or(0);
+                let vc = it.get("visit_count").and_then(|x| x.as_i64()).unwrap_or(1).max(1);
+                self.conn.execute("INSERT INTO history(url,title,visit_count,last_visit_at) VALUES(?1,?2,?3,?4)
+                    ON CONFLICT(url) DO UPDATE SET title=excluded.title, visit_count=excluded.visit_count, last_visit_at=excluded.last_visit_at",
+                    params![url, title, vc, ts])?;
+                let id: i64 = self.conn.query_row("SELECT id FROM history WHERE url=?1", params![url], |r| r.get(0))?;
+                self.conn.execute("INSERT INTO history_visits(history_id,visited_at) VALUES(?1,?2)", params![id, ts])?;
+                rep.history += 1;
+            }
+        }
+        // downloads
+        if let Some(v) = read_json(dir, "downloads_history.json") {
+            let arr = if let Some(a) = v.as_array() { a.clone() } else { vec![v] };
+            for it in arr {
+                let url = it.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let path = it.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                if url.is_empty() && path.is_empty() { rep.skipped.push("download:empty".into()); continue; }
+                let id = it.get("id").and_then(|x| x.as_str()).map(|s| s.to_string()).unwrap_or_else(|| format!("legacy-{}", rep.downloads));
+                let title = it.get("title").and_then(|x| x.as_str()).unwrap_or(&path).to_string();
+                let state = map_legacy_state(it.get("state").and_then(|x| x.as_str()).unwrap_or(""));
+                let d = DownloadRow { id, title, url, path, managed_root: it.get("managed_root").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                    timestamp: it.get("timestamp").and_then(|x| x.as_i64()).unwrap_or(0), received: it.get("received").and_then(|x| x.as_i64()).unwrap_or(0),
+                    total: it.get("total").and_then(|x| x.as_i64()).unwrap_or(0), state: state.to_string(), completed_at: None, error: None };
+                self.download_add(&d)?; rep.downloads += 1;
+            }
+        }
+        // settings (flat JSON object -> settings kv; store raw JSON value)
+        if let Some(v) = read_json(dir, "settings.json") {
+            if let Some(obj) = v.as_object() {
+                for (k, val) in obj {
+                    self.conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![k, val.to_string()])?;
+                    rep.settings += 1;
+                }
+            }
+        }
+        // session: {tabs:[{url, virtual_url, private}], active}
+        if let Some(v) = read_json(dir, "session.json") {
+            let tabs = v.get("tabs").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            let mut sts: Vec<SessionTab> = Vec::new();
+            for t in tabs {
+                if t.get("private").and_then(|x| x.as_bool()).unwrap_or(false) { rep.skipped.push("session:private".into()); continue; }
+                sts.push(SessionTab { url: t.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string(), virtual_url: t.get("virtual_url").and_then(|x| x.as_str()).unwrap_or("").to_string(), active: false });
+            }
+            if let Some(a) = v.get("active").and_then(|x| x.as_i64()) { if (a as usize) < sts.len() { sts[a as usize].active = true; } }
+            self.session_save(1, &sts)?; rep.session_tabs = sts.len();
+        }
+        self.meta_set("import_v2_report", &serde_json::to_string(&rep)?)?;
+        self.meta_set("import_v2", "1")?;
+        Ok(rep)
+    }
+}
+
+pub fn default_history_cap() -> i64 { HISTORY_CAP }
+pub fn now_unix() -> i64 { now() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_v1_creates_all_tables() {
+        let s = Store::open_in_memory().unwrap();
+        assert_eq!(s.schema_version().unwrap(), 1);
+        let mut st = s.conn.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").unwrap();
+        let names: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        for t in ["meta","settings","bookmarks","history","history_visits","downloads","site_permissions","sessions"] {
+            assert!(names.iter().any(|n| n == t), "missing {t}");
+        }
+    }
+
+    #[test]
+    fn bookmark_add_upsert_and_delete() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.bookmark_add("Example", "https://example.com", "inbox", 100).unwrap();
+        assert_eq!(s.bookmark_count().unwrap(), 1);
+        s.bookmark_add("Example 2", "https://example.com", "work", 200).unwrap();
+        let b = s.bookmarks_list().unwrap();
+        assert_eq!(b.len(), 1); assert_eq!(b[0].title, "Example 2"); assert_eq!(b[0].folder, "work");
+        assert_eq!(s.bookmark_delete(id).unwrap(), 1);
+        assert_eq!(s.bookmark_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn history_merge_and_cap() {
+        let s = Store::open_in_memory().unwrap();
+        s.history_record("A", "https://a.test", 10).unwrap();
+        s.history_record("A2", "https://a.test", 20).unwrap();
+        let h = s.history_list(10).unwrap();
+        assert_eq!(h.len(), 1); assert_eq!(h[0].visit_count, 2); assert_eq!(h[0].last_visit_at, 20); assert_eq!(h[0].title, "A2");
+        for i in 0..1002 { s.history_record("x", &format!("https://x.test/{i}"), i as i64).unwrap(); }
+        assert!(s.history_list(2000).unwrap().len() <= HISTORY_CAP as usize);
+    }
+
+    #[test]
+    fn session_roundtrip() {
+        let s = Store::open_in_memory().unwrap();
+        let tabs = vec![SessionTab{url:"https://a.test".into(), virtual_url:"".into(), active:true}, SessionTab{url:"".into(), virtual_url:"newtab".into(), active:false}];
+        s.session_save(1, &tabs).unwrap();
+        let r = s.session_load(1).unwrap();
+        assert_eq!(r.len(), 2); assert_eq!(r[0].url, "https://a.test"); assert!(r[0].active); assert_eq!(r[1].virtual_url, "newtab");
+    }
+}
