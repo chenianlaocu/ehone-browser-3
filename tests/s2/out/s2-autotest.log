@@ -1,0 +1,14 @@
+S2_AUTOTEST_START mode=1 datadir=Some("D:\\Code\\ehone-browser-3\\tests\\s2\\out\\data")
+S2P1_INITIAL tabs=1 active=Some(1) [id=1 kind=newtab page=None url="" title="新标签页"]
+S2_SETTINGS_SET=true
+S2_OPEN_INTERNAL_SETTINGS=true
+S2P1_AFTER_INTERNAL tabs=7 active=Some(2) [id=1 kind=newtab page=None url="" title="新标签页"] [id=2 kind=internal page=Some("settings") url="ehone://settings" title="设置"] [id=3 kind=internal page=Some("history") url="ehone://history" title="历史记录"] [id=4 kind=internal page=Some("bookmarks") url="ehone://bookmarks" title="收藏"] [id=5 kind=internal page=Some("downloads") url="ehone://downloads" title="下载"] [id=6 kind=internal page=Some("version") url="ehone://version" title="版本信息"] [id=7 kind=internal page=Some("pages") url="ehone://pages" title="内部页面列表"]
+S2_INTERNAL_PAGES_COUNT=6
+S2_HISTORY_SNAPSHOT_ITEMS=1
+S2P1_CREATE_WEB file:///D:/Code/ehone-browser-3/src-tauri/../tests/s1/p1.html
+S2P1_AFTER_WEB tabs=8 active=Some(8) [id=1 kind=newtab page=None url="" title="新标签页"] [id=2 kind=internal page=Some("settings") url="ehone://settings" title="设置"] [id=3 kind=internal page=Some("history") url="ehone://history" title="历史记录"] [id=4 kind=internal page=Some("bookmarks") url="ehone://bookmarks" title="收藏"] [id=5 kind=internal page=Some("downloads") url="ehone://downloads" title="下载"] [id=6 kind=internal page=Some("version") url="ehone://version" title="版本信息"] [id=7 kind=internal page=Some("pages") url="ehone://pages" title="内部页面列表"] [id=8 kind=web page=None url="file:///D:/Code/ehone-browser-3/src-tauri/../tests/s1/p1.html" title=""]
+S2_AUTOTEST_DONE_1
+S2_AUTOTEST_START mode=2 datadir=Some("D:\\Code\\ehone-browser-3\\tests\\s2\\out\\data")
+S2P2_RESTORED tabs=8 active=Some(8) [id=1 kind=newtab page=None url="" title="新标签页"] [id=2 kind=internal page=Some("settings") url="ehone://settings" title="设置"] [id=3 kind=internal page=Some("history") url="ehone://history" title="历史记录"] [id=4 kind=internal page=Some("bookmarks") url="ehone://bookmarks" title="收藏"] [id=5 kind=internal page=Some("downloads") url="ehone://downloads" title="下载"] [id=6 kind=internal page=Some("version") url="ehone://version" title="版本信息"] [id=7 kind=internal page=Some("pages") url="ehone://pages" title="内部页面列表"] [id=8 kind=web page=None url="file:///D:/Code/ehone-browser-3/tests/s1/p1.html" title="S1 TEST PAGE ONE"]
+AC10_SESSION_RESTORE=true has_settings=true has_web=true
+S2_AUTOTEST_DONE_2

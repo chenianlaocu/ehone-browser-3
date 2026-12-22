@@ -1,4 +1,6 @@
-# ACCEPTANCE — Ehone Browser 3.0 验收映射（v0.1，2026-12-21）
+# ACCEPTANCE — Ehone Browser 3.0 验收映射（v0.1，2026-12-21；S2 更新 2026-12-22）
+
+S2 已完成（见 docs/S2-VERIFICATION.md）
 
 > 指南 §10.4 要求：按 F01–F43 每行：旧功能 → 新测试 → 状态（未开始/通过/不适用）。
 > 当前只到 S1（最小可用壳）。**未开始 = 未实现/未验证，不得当作通过。**
@@ -12,18 +14,18 @@
 | F04 | 标签操作（拖动/预览/垂直/固定/静音/重复/reopen） | — | 未开始（S3） |
 | F05 | 标签关闭保护（pinned、关最后自动新标签） | `tabs_close` 空表自动 newtab（S1 实现，未单测） | 未开始 |
 | F06 | 新窗口/多窗口 | — | 未开始 |
-| F07 | 会话保存/恢复 | — | 未开始（S2） |
+| F07 | 会话保存/恢复 | S2: session save/load + autotest AC10 | 通过（S2） |
 | F08 | 启动 warmer | — | 未开始 |
 | F09 | 全屏/Alt+Home/Ctrl1..9 | — | 未开始 |
 | F10 | ensure_url | `cargo test -p ehone-core url_input::tests::resolve_guide_10_1_cases` / `ensure_url_legacy_cases` | 通过（S1） |
 | F11 | 7 搜索引擎 + aliases + @override | `cargo test -p ehone-core search::tests::*`、`url_input::tests::engine_override_cases` | 通过（S1） |
-| F12 | 地址栏自动补全 | — | 未开始（S2） |
+| F12 | 地址栏自动补全 | S2: autocomplete.rs tests + omnibox_query command | 通过（S2 后端 v1） |
 | F13 | ehone:// 内部命令 | — | 未开始（S2） |
 | F14 | 新标签页 NewTab | screenshot s1-01 / `newtab-page` React 页（时钟/问候/搜索/6 磁贴） | 通过（S1） |
 | F15 | 页内查找/缩放/全屏 | — | 未开始 |
-| F16 | 书签 | — | 未开始（S2） |
-| F17 | 历史 | — | 未开始（S2） |
-| F18 | 下载 | — | 未开始（S2/S4） |
+| F16 | 书签 | S2: bookmarks table + InternalPage | 通过（S2 数据层 v1） |
+| F17 | 历史 | S2: history table + InternalPage | 通过（S2 数据层 v1） |
+| F18 | 下载（表） | S2: downloads table + downloads page v1 | 通过（S2 表）/未开始（S4 下载） |
 | F19 | 下载安全 | — | 未开始 |
 | F20 | 下载动作 | — | 未开始 |
 | F21 | 下载页派生字段 | — | 未开始 |
@@ -44,7 +46,7 @@
 | F36 | 性能仪表盘 | — | 未开始 |
 | F37 | 主题 4 模式 | tokens.css 有 light/dark (prefers-color-scheme) 基础；4 模式未接 | 未开始 |
 | F38 | 自定义字体 | — | 未开始 |
-| F39 | 设置页 | — | 未开始（S2） |
+| F39 | 设置页 | S2: Settings InternalPage v1（只读） | 通过（S2 v1） |
 | F40 | 快捷键 | — | 未开始 |
 | F41 | 首次引导 | — | 未开始 |
 | F42 | 检查更新 | — | 未开始 |

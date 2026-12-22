@@ -2,7 +2,7 @@
 
 Remote: https://github.com/chenianlaocu/ehone-browser-3 (private)
 
-状态：**S1（最小可用壳）— 已达成（2026-12-21，等 review）**。上一阶段 S0 已达成。
+状态：**S2（数据底座）— 已达成（2026-12-22，等 review）**。S0/S1 已达成。
 
 S0 结论（详见 docs/S0-SPIKE-REPORT.md）：
 - ADR-001 接受 **方案 B：Tauri 窗口壳 + 直接 WebView2 COM**（每个 tab 一个 CoreWebView2Controller；Tauri `unstable` child webview 不用）。
@@ -48,3 +48,11 @@ D:\Code\ehone-browser-3\spikes\wv2-spike\run\spike.ps1        # 见 docs/S0-VERI
 - React Chrome 骨架 + NewTab：src/（
 pm run build → dist/）
 - Rust: crates/ehone-core（url_input/search + 7 tests）、crates/ehone-engine（S1 TabEngine）、src-tauri/src/{state,commands,selftest}.rs`n- 验收：docs/S1-VERIFICATION.md、docs/ACCEPTANCE.md；驱动 	ests/s1/run-s1-autotest.ps1`n
+
+## S2（当前）
+
+- `crates/ehone-store`（rusqlite）：SQLite migration v1 + 全套表 + legacy 只读导入 + session
+- `crates/ehone-core`：settings normalize + autocomplete（打分/拼音表）
+- `src-tauri`：store 接入、InternalPage v1、omnibox_query、settings_set_patch、bookmark/history 命令
+- `src/pages/InternalPage.tsx`：Settings/History/Bookmarks/Downloads/Version/Pages
+- 验收：docs/S2-VERIFICATION.md（AC-06~12）；驱动 tests/s2/run-s2-autotest.ps1

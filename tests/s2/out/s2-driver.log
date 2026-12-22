@@ -1,0 +1,5 @@
+driver: phase 1 started pid=26244
+driver: phase 1 done-seen=True elapsed=3843ms
+driver: phase 2 started pid=23956
+driver: phase 2 done-seen=True elapsed=3138ms
+driver: done
