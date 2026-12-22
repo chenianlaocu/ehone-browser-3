@@ -1,0 +1,14 @@
+/* S2 internal pages (Lframe v3.1.0 token flavoured) */
+.eh-internal { max-width: 1060px; margin: 0 auto; padding: 20px 22px 42px; }
+.eh-internal h1 { font-size: 1.55rem; font-weight: 500; margin: 0 0 12px; }
+.eh-internal small { font-size: .8rem; color: var(--text-light); font-weight: 400; }
+.eh-kv { display: flex; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.eh-kv b { width: 140px; font-weight: 500; color: var(--text-light); }
+.eh-muted { color: var(--text-light); font-size: 12px; }
+.eh-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.eh-row { display: flex; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; box-shadow: var(--shadow); }
+.eh-row-main { flex: 1; min-width: 0; }
+.eh-row .t { font-weight: 500; }
+.eh-row .m { font-size: .8rem; color: var(--text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eh-empty { text-align: center; padding: 48px; color: var(--text-light); }
+.eh-internal button { margin-left: 6px; }

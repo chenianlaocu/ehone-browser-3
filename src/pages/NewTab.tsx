@@ -11,7 +11,7 @@ const TILES = [
 
 function pad(n: number) { return String(n).padStart(2, '0') }
 
-export function NewTabPage({ onSearch }: { onSearch: (q: string) => void }) {
+export function NewTabPage({ onSearch, onOpenPage }: { onSearch: (q: string) => void; onOpenPage?: (page: string) => void }) {
   const [now, setNow] = useState(new Date())
   const [q, setQ] = useState('')
 
@@ -55,7 +55,7 @@ export function NewTabPage({ onSearch }: { onSearch: (q: string) => void }) {
           </button>
         ))}
       </div>
-      <div className="eh-newtab-foot">Ehone Browser 3.0 · S1 最小可用壳</div>
+      <div className="eh-newtab-foot">Ehone Browser 3.0 · S2 数据底座 · <button className="eh-newtab-link" onClick={() => onOpenPage?.('settings')}>设置</button> · <button className="eh-newtab-link" onClick={() => onOpenPage?.('history')}>历史</button> · <button className="eh-newtab-link" onClick={() => onOpenPage?.('bookmarks')}>收藏</button> · <button className="eh-newtab-link" onClick={() => onOpenPage?.('downloads')}>下载</button> · <button className="eh-newtab-link" onClick={() => onOpenPage?.('version')}>版本</button></div>
     </div>
   )
 }

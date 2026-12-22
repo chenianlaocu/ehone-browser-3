@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import type { BrowserSnapshot } from './ipc/types'
-import { browserSnapshot, navBack, navForward, navHome, navReload, navStop, omniboxCommit, tabsActivate, tabsClose, tabsCreate } from './ipc/commands'
+import { browserSnapshot, navBack, navForward, navHome, navReload, navStop, omniboxCommit, tabsActivate, tabsClose, tabsCreate, openInternal } from './ipc/commands'
 import { NewTabPage } from './pages/NewTab'
+import { InternalPage } from './pages/InternalPage'
 
 /** Tiny inline SVG icons (no remote assets; stroke 1.75 per guide §7.4). */
 function Icon({ name }: { name: 'back' | 'forward' | 'reload' | 'stop' | 'home' | 'lock' | 'warn' }) {
@@ -40,6 +41,8 @@ export default function App() {
   useEffect(() => {
     if (!editing.current) setDraft(active?.kind === 'web' ? active.url : '')
   }, [active?.id, active?.kind, active?.url])
+
+  const openPage = async (page: string) => { try { await openInternal(page) } catch (e) { setErr(String(e)) } }
 
   const commit = async (text: string) => {
     if (!text.trim()) return
@@ -93,16 +96,17 @@ export default function App() {
           />
         </form>
 
-        <button className="eh-iconbtn" aria-label="下载" title="下载（S2+）" disabled>↓</button>
-        <button className="eh-iconbtn" aria-label="历史记录" title="历史记录（S2+）" disabled>◷</button>
-        <button className="eh-iconbtn" aria-label="收藏" title="收藏（S2+）" disabled>☆</button>
-        <button className="eh-iconbtn" aria-label="设置" title="设置（S2+）" disabled>⚙</button>
+        <button className="eh-iconbtn" aria-label="下载" title="下载" onClick={() => openPage('downloads')}>↓</button>
+        <button className="eh-iconbtn" aria-label="历史记录" title="历史记录" onClick={() => openPage('history')}>◷</button>
+        <button className="eh-iconbtn" aria-label="收藏" title="收藏" onClick={() => openPage('bookmarks')}>☆</button>
+        <button className="eh-iconbtn" aria-label="设置" title="设置" onClick={() => openPage('settings')}>⚙</button>
       </div>
 
       {err ? <div data-testid="error-bar" style={{color: 'var(--error)', fontSize: 12, padding: '2px 8px'}}>命令错误: {err}</div> : null}
       <div className="eh-content">
-        {active?.kind === 'newtab' && <NewTabPage onSearch={(q) => commit(q)} />}
+        {active?.kind === 'newtab' && <NewTabPage onSearch={(q) => commit(q)} onOpenPage={openPage} />}
         {active?.kind === 'web' && <div className="eh-content-placeholder">网站内容由 WebView2 content controller 承载（child HWND 覆盖此区域）</div>}
+        {active?.kind === 'internal' && <InternalPage key={active.id} page={active.page ?? 'settings'} />}
       </div>
     </div>
   )

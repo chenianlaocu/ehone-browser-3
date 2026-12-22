@@ -1,9 +1,10 @@
-export type TabKind = 'web' | 'newtab'
+export type TabKind = 'web' | 'newtab' | 'internal'
 
 export interface TabSnapshot {
   id: number
   index: number
   kind: TabKind
+  page?: string | null
   url: string
   title: string
   loading: boolean
