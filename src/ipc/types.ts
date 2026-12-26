@@ -25,4 +25,5 @@ export interface BrowserSnapshot {
   settings: Record<string, any>
   theme: string
   fullscreen: boolean
+  findNative?: boolean
 }

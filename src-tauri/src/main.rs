@@ -8,6 +8,7 @@ mod commands;
 mod selftest;
 mod selftest_s2;
 mod selftest_s3;
+mod selftest_review;
 mod state;
 
 use tauri::Manager;
@@ -56,6 +57,19 @@ fn main() {
             commands::intro_apply,
             commands::restart_intro,
             commands::search_engines,
+            commands::tabs_create_private,
+            commands::bookmark_update,
+            commands::find_start,
+            commands::find_next,
+            commands::find_prev,
+            commands::find_stop,
+            commands::set_findbar_visible,
+            commands::clear_browsing_data,
+            commands::open_devtools,
+            commands::clipboard_write,
+            commands::theme_resolved,
+            commands::tab_engine_muted,
+            commands::focus_shell,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");
@@ -66,6 +80,7 @@ fn main() {
             selftest::maybe_start(app.handle().clone());
             selftest_s2::maybe_start(app.handle().clone());
             selftest_s3::maybe_start(app.handle().clone());
+            selftest_review::maybe_start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

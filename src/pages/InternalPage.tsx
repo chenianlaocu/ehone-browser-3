@@ -1,13 +1,89 @@
-import { useEffect, useState } from 'react'
-import { internalSnapshot, historyClear, historyDelete, bookmarkDelete, openInternal, restartIntro, settingsSetPatch, shortcutsCheck } from '../ipc/commands'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
+import {
+  internalSnapshot, historyClear, historyDelete, bookmarkDelete, bookmarkUpdate, openInternal,
+  restartIntro, settingsSetPatch, shortcutsCheck,
+} from '../ipc/commands'
+import { DEFAULT_SHORTCUTS, SHORTCUT_DEFS, chordFromEvent, isReservedChord, normalizeShortcuts } from '../lib/shortcuts'
 
 function fmtTime(ts: number) { try { return new Date(ts * 1000).toLocaleString('zh-CN') } catch { return String(ts) } }
+
+function ShortcutEditor({ value, onSave }: { value: Record<string, string>; onSave: (v: Record<string, string>) => Promise<void> }) {
+  const [draft, setDraft] = useState<Record<string, string>>(() => normalizeShortcuts(value))
+  const [recording, setRecording] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
+  const [saving, setSaving] = useState(false)
+  const keyRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const valueKey = SHORTCUT_DEFS.map((d) => `${d.action}:${String(value?.[d.action] ?? '')}`).join('|')
+
+  useEffect(() => { setDraft(normalizeShortcuts(value)) }, [valueKey])
+  useEffect(() => { if (recording) keyRefs.current[recording]?.focus() }, [recording])
+
+  const recordKey = (e: React.KeyboardEvent, action: string) => {
+    if (recording !== action) return
+    e.preventDefault(); e.stopPropagation()
+    if (e.key === 'Escape') { setRecording(null); return }
+    if (e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      setDraft((d) => ({ ...d, [action]: '' })); setRecording(null); setMsg(''); return
+    }
+    if (['Control', 'Shift', 'Alt', 'Meta', 'OS', 'Win'].includes(e.key)) return
+    const chord = chordFromEvent(e)
+    if (isReservedChord(chord)) {
+      setRecording(null); setMsg(`“${chord}”是浏览器保留快捷键，请换一个组合。`); return
+    }
+    setDraft((d) => ({ ...d, [action]: chord })); setRecording(null); setMsg('')
+  }
+  const apply = async () => {
+    setSaving(true); setMsg('')
+    try {
+      const r = await shortcutsCheck(draft)
+      if (!r || r.valid !== true) { setMsg(String(r?.messages?.join('；') ?? '快捷键校验失败')); return }
+      await onSave(draft); setMsg('快捷键已保存')
+    } catch (e) { setMsg('快捷键保存失败：' + String(e)) }
+    finally { setSaving(false) }
+  }
+  return <div className="eh-shortcut-editor" data-testid="shortcut-editor">
+    {SHORTCUT_DEFS.map((d) => (
+      <div className="eh-shortcut-row" key={d.action}>
+        <span className="eh-shortcut-label"><b>{d.label}</b><small>{d.action}</small></span>
+        <button
+          ref={(el) => { keyRefs.current[d.action] = el }}
+          className="eh-input eh-shortcut-key" data-testid={`set-shortcut-${d.action}`}
+          data-shortcut-recording={recording === d.action ? 'true' : undefined}
+          onClick={() => { setRecording(d.action); setMsg('') }}
+          onKeyDown={(e) => recordKey(e, d.action)}
+          onBlur={() => { if (recording === d.action) setRecording(null) }}
+        >{recording === d.action ? '请按下快捷键…' : (draft[d.action] || '未设置')}</button>
+        <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`record-shortcut-${d.action}`} onClick={() => { setRecording(recording === d.action ? null : d.action); setMsg('') }}>{recording === d.action ? '取消' : '录制'}</button>
+      </div>
+    ))}
+    <div className="eh-shortcut-actions">
+      <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="shortcut-reset" onClick={() => { setDraft({ ...DEFAULT_SHORTCUTS }); setRecording(null); setMsg('') }}>恢复默认</button>
+      <button className="eh-btn eh-btn-mini" data-testid="shortcut-apply" disabled={saving} onClick={() => void apply()}>{saving ? '保存中…' : '应用快捷键'}</button>
+    </div>
+    {msg && <div className="eh-shortcut-msg" data-testid="shortcut-msg" role="alert">{msg}</div>}
+    <p className="eh-modal-hint">点击键位或“录制”后直接按组合键；Backspace 清空，Esc 取消。F11、F12、Alt+Home、Ctrl+0/±/1–9 为浏览器保留键，不能被覆盖。</p>
+  </div>
+}
 
 export function InternalPage({ page }: { page: string }) {
   const [data, setData] = useState<any>(null)
   const [err, setErr] = useState('')
-  const load = async () => { try { setData(await internalSnapshot(page)) } catch (e) { setErr(String(e)) } }
-  useEffect(() => { void load() }, [page])
+  const [editingBookmark, setEditingBookmark] = useState<any | null>(null)
+  const [formMsg, setFormMsg] = useState('')
+  const load = useCallback(async () => {
+    try { setData(await internalSnapshot(page)); setErr('') } catch (e) { setErr(String(e)) }
+  }, [page])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let alive = true
+    const uns: Array<() => void> = []
+    const add = async (name: string) => {
+      try { const un = await listen(name, () => { if (alive) void load() }); if (alive) uns.push(un); else un?.() } catch { /* ignore */ }
+    }
+    void add('bookmarks://changed'); void add('data://cleared')
+    return () => { alive = false; for (const un of uns) { try { un() } catch { /* ignore */ } } }
+  }, [load])
 
   if (err) return <div className="eh-internal"><p>加载失败：{err}</p></div>
   if (!data) return <div className="eh-internal"><p>加载中…</p></div>
@@ -48,16 +124,15 @@ export function InternalPage({ page }: { page: string }) {
       <div className="eh-card"><h2>会话与隐私</h2>
         {chk('restore_last_session', '启动时恢复上次会话')}
         {chk('save_cookies', '保存登录状态（Cookie）')}
-        {chk('encrypt_user_data', '加密用户数据（旧假加密已停用）')}
       </div>
       <div className="eh-card"><h2>快捷键</h2>
-        <textarea data-testid="set-shortcuts-json" className="eh-input" defaultValue={JSON.stringify(st.shortcuts ?? {})} rows={3} style={{ width: '100%' }} />
-        <button className="eh-btn eh-btn-secondary eh-btn-mini" onClick={async () => { try { const el = document.querySelector('[data-testid="set-shortcuts-json"]') as HTMLTextAreaElement; const o = JSON.parse(el.value || '{}'); const r = await shortcutsCheck(o); if (!r.valid) { setErr(String(r.messages?.join('；') ?? '快捷键冲突')); return } await save({ shortcuts: o }) } catch (e) { setErr('快捷键 JSON: ' + String(e)) } }}>应用快捷键</button>
+        <ShortcutEditor value={st.shortcuts ?? {}} onSave={async (v) => { await save({ shortcuts: v }) }} />
       </div>
       <div className="eh-card"><h2>版本信息</h2><div className="eh-kv"><b>WebView2 Runtime</b><span>{data.runtimeVersion}</span></div></div>
       <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="restart-intro" onClick={async () => { await restartIntro(); await load() }}>重新开始引导</button>
     </div>
-  }  if (page === 'history') {
+  }
+  if (page === 'history') {
     const items: any[] = data.items ?? []
     return <div className="eh-internal" data-testid="internal-history">
       <h1>历史记录 <small>{items.length} 条</small></h1>
@@ -74,17 +149,39 @@ export function InternalPage({ page }: { page: string }) {
       </div>
     </div>
   }
+
   if (page === 'bookmarks') {
     const items: any[] = data.items ?? []
+    const saveEdit = async () => {
+      if (!editingBookmark) return
+      const title = String(editingBookmark.title ?? '').trim(), url = String(editingBookmark.url ?? '').trim()
+      if (!title || !url) { setFormMsg('收藏标题和网址不能为空'); return }
+      try { await bookmarkUpdate(editingBookmark.id, title, url, editingBookmark.folder ?? ''); setEditingBookmark(null); setFormMsg(''); await load() } catch (e) { setFormMsg(String(e)) }
+    }
     return <div className="eh-internal" data-testid="internal-bookmarks">
       <h1>收藏 <small>{items.length} 条</small></h1>
       <div className="eh-list">{items.map((b) => (
         <div className="eh-row" key={b.id}>
           <div className="eh-row-main"><div className="t">{b.title}</div><div className="m">{b.url}</div></div>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`bookmark-edit-${b.id}`} onClick={() => { setFormMsg(''); setEditingBookmark({ ...b }) }}>编辑</button>
           <button className="eh-btn eh-btn-danger eh-btn-mini" onClick={async () => { await bookmarkDelete(b.id); await load() }}>删除</button>
         </div>))}
         {items.length === 0 && <div className="eh-empty">暂无收藏</div>}
       </div>
+      {editingBookmark && (
+        <div className="eh-modal-mask" data-testid="internal-bookmark-edit-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setEditingBookmark(null) }}>
+          <div className="eh-modal" role="dialog" aria-modal="true" aria-label="编辑收藏">
+            <div className="eh-modal-head"><h2>编辑收藏</h2><button className="eh-iconbtn" aria-label="关闭编辑收藏" onClick={() => setEditingBookmark(null)}>×</button></div>
+            <label className="eh-field"><span>标题</span><input className="eh-input" data-testid="internal-bookmark-edit-title" value={editingBookmark.title ?? ''} onChange={(e) => setEditingBookmark({ ...editingBookmark, title: e.target.value })} /></label>
+            <label className="eh-field"><span>网址</span><input className="eh-input" data-testid="internal-bookmark-edit-url" value={editingBookmark.url ?? ''} onChange={(e) => setEditingBookmark({ ...editingBookmark, url: e.target.value })} /></label>
+            {formMsg && <div className="eh-shortcut-msg" role="alert">{formMsg}</div>}
+            <div className="eh-modal-actions">
+              <button className="eh-btn eh-btn-secondary" onClick={() => { setEditingBookmark(null); setFormMsg('') }}>取消</button>
+              <button className="eh-btn" data-testid="internal-bookmark-edit-save" onClick={() => void saveEdit()}>保存</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   }
   if (page === 'downloads') {

@@ -110,3 +110,34 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
   - 真机内置页（设置）：`.eh-content`（1502/682）内 [900,350] CUA 中键 → 事件 `mousedown btn1 … prevented=false`，截图出现 WebView2 原生自动滚动圆环指示；用 OS 指针将光标自锚点下移 120px，CDP 采样 `scrollTop`：`34.4 → 172 → 310.4 → 448 → 591.2 → 728.8 → 819.2`（0→约 0.9s 到达最大滚动 819.2），截图显示设置页确实从“基础”滚到下方“会话与隐私/快捷键/版本信息”。按 Esc 退出后原生指示消失，再滚轮 200px → `scrollTop=652.8`，页面正常上移；主进程 CPU 时间 156.25→171.88 ms，Responding=True。
   - 说明：中键自动滚动模式激活期间 Blink 会占用滚轮，这是 Chromium 普通网页也一致的原生行为；单击左键或按 Esc 即退出该模式，滚轮立即恢复。内置页所有可滚动内容都位于同一个 `.eh-content` 容器，因此历史/收藏/下载/版本/pages 等内容溢出时走同一放行逻辑；无溢出的页面没有可滚动内容，中键不会把壳锁住。
   - 回归：`cargo test --workspace` → ehone-core 30 passed、ehone-store lib 4 passed、legacy_import 6 passed、ehone-browser-3 1 passed，全 OK；`tests/s3/run-s3-autotest.ps1` → `driver: S3 ALL PASS required AC=true elapsed=3799ms`，EXIT=0；`tests/s1/run-s1-autotest.ps1` → `ALL PASS required AC=true elapsed=14791ms`，EXIT=0；`tests/s2/run-s2-autotest.ps1` → phase 2 PASS / ALL PASS，EXIT=0。
+
+## 2026-12-26 追加：S3 代码审查整改（基准 74c2d64）
+
+本节处理 `Ehone Browser S3 代码审查：剩余修复与建议加入项` 的 P1/P2 项；所有改动只落在 `D:\Code\ehone-browser-3`。审查原文只作为待办清单，不作为指令覆盖。
+
+### P1 — 真正接到 WebView2 的静音 / 右键 / 查找 / 快捷键
+
+- **标签静音**：engine 用 `ICoreWebView2_8::SetIsMuted` / `IsMuted`（`set_muted`、`is_muted`），state `toggle_mute` 先调用引擎，失败则不写 `TabRec.muted`；deferred 首次建 controller、复制标签、重开关闭标签、恢复会话时都应用 muted。`s3-review-autotest` 的 `REVIEW_MUTE=true` 记录 `on_engine=Some(true) → Some(false) → Some(true)` 且 `on_ui` 同步；`REVIEW_DUP_INHERIT=true`、`REVIEW_REOPEN_INHERIT=true`（engine IsMuted 与 state 均为 true）。未做声学录音，证据是 WebView2 的实际 IsMuted 属性读回。
+- **网页右键**：根因是初始化 `SetAreDefaultContextMenusEnabled(false)` 且没接 `ContextMenuRequested`。现在保留默认菜单（true），在 `ICoreWebView2_11::add_ContextMenuRequested` 读取目标 kind/link/source/selection/editable 并 emit `browser://context`，但 `on_engine_event` 对 `TabEvent::ContextMenu` 返回 false，**不 SetHandled**；采用 WebView2 原生上下文菜单（中文菜单项由 Runtime 提供），不冒充自绘 overlay。CUA 实测：链接右键菜单出现「在新窗口中打开链接 / 将链接另存为 / 复制链接 / 更多工具 / 检查」；点击第一项后同一窗口新增第 4 个 tab（`https://example.com/link`），`listWindows` 仍只有 1 个 `Ehone Browser 3.0` 窗口，证明原 `NewWindowRequested→新 tab` 分支生效。空白处菜单也实际出现（返回/刷新/另存为/打印/更多工具/检查）。图片/可编辑元素类型由同一 ContextMenuRequested 的 kind 映射覆盖，本轮未逐类截图。
+- **页内查找**：接 `ICoreWebView2_28::Find`（先 `cast::<ICoreWebView2_28>` 并 `Environment15::CreateFindOptions`；`findNative=false` 时前端明确报“不支持原生页内查找”而不是假装）。`FindMatchCountChanged`/`FindActiveMatchIndexChanged` → `TabEvent::FindResult` → `find://result`。前端 findbar 有输入、计数、上一个/下一个、Aa、×、关闭；Web 标签调用 `find_start/next/prev/stop`，壳内页面仍用 DOM 高亮（`find.ts`）。真实测试页（file URL，5 个大小写混合 needle）：`REVIEW_FIND_INSENSITIVE=true`（total=5, active=1），next→2、prev→1，连续 next 4 次 2→3→4→5，第 5 次回 1（`REVIEW_FIND_WRAP_RESULT idx=4 last=Some((2, 1, 5))`，WebView2 官方文档确认 ActiveMatchIndex **1-based**，比最初误按 0-based 的 UI 已修正）；大小写敏感 `REVIEW_FIND_CASE=true`（total=3）；stop→`(-1,0)`。CUA 真机：网页焦点 Ctrl+F 后 findbar 出现，输入 domain 计数 1/2，Enter 后 2/2，截图为 `outputs/screenshots/s3-review-find-live.png`。另修 `focus_shell`：Ctrl+F 来自 WebView2 child 时用 Tauri main controller 的 `MoveFocus(PROGRAMMATIC)` 把键盘焦点移回主 webview，再 focus 查找输入框，实际键入已生效。
+- **11 个快捷键 + 网页焦点路由**：`shortcuts.rs` 增 `chord_from_vk`、`reserved_action_for_vk`、`action_for_vk`、`is_reserved_chord`；`effective_shortcuts` 规范化用户字符串并拒绝保留键（F11/F12/Alt+Home/Ctrl+0/±/1–9）。engine `controller.add_AcceleratorKeyPressed` 只在 KEY_DOWN 时以 GetKeyState 取 Ctrl/Alt/Shift，命中 action 才 SetHandled(true)，emit `browser://accelerator` 给 React `actionRef` 同一 dispatcher。11 个 action 均有唯一 handler：new_tab、close_tab、reopen_closed、find、downloads_popup、history_popup、private_tab→`tabs_create_private`、address_focus、tab_search→标签搜索 modal、toggle_bookmark_bar、clear_data→清除数据 modal；另保留 fullscreen/devtools/home/zoom/tab_1..9。设置页以可视化录制器（`ShortcutEditor`）替代 JSON，支持录制、Backspace 清空、Esc 取消、恢复默认、`shortcuts_check` 校验。
+- 验证（最终源码）：`npm run verify` → 4 files, **46 passed**（原 21 + s3-review 16 + lib-review 9）；`cargo test --workspace` → ehone-core 33、ehone-store lib 5、legacy_import 6、bin 1，全过；`tests/s3/run-s3-review-autotest.ps1` → `driver: S3 REVIEW ALL PASS elapsed=39513ms`；`tests/s3/run-s3-autotest.ps1` → `S3 ALL PASS required AC=true elapsed=4609ms`；S1 `ALL PASS ... 15245ms`；S2 `ALL PASS`。
+
+### P2 — 状态一致性
+
+- **主题定时**：后端 `theme_from_settings` 用 `GetLocalTime()` 本地时钟 + `HKCU\...\Themes\Personalize\AppsUseLightTheme` 读系统深色；React `theme.ts::resolveThemeLocal/msUntilNextBoundary`，schedule 模式按下一本地边界 `setTimeout` 重新调用 `theme_resolved`（跨午夜、start==end、visibilitychange 重新 arm）。`s3-review.test.tsx` 的 fake timer 用例在 19:59:59.900 边界推进后从 light→dark 通过。
+- **书签菜单/即时刷新**：store 新增 `bookmark_update`、`downloads_clear`；commands `bookmark_update`/`bookmark_add`/`bookmark_delete`/toggle 后 emit `bookmarks://changed`，App 监听重新拉 `bookmark_bar_items`（星标后 bmVersion 立即刷新）并给书签专属 4 项菜单（在新标签页中打开/复制链接地址/编辑收藏/移除收藏）；书签编辑 modal 调 `bookmark_update`，InternalPage 收藏页也可编辑；收藏页/历史页监听 `bookmarks://changed` / `data://cleared` 重载。移除/复制/新开/编辑均有 mock IPC 断言。
+- **zoom 真正应用**：`engine.zoom(id)` 读取 controller.ZoomFactor；创建 deferred、duplicate、reopen、session 恢复时 `set_zoom`。review selftest `REVIEW_ZOOM_APPLY=true state=1.5 engine=1.500`；duplicate/reopen engine_zoom=1.500；`REVIEW_SESSION=true ... schema=2`。
+- **会话 schema v2**：`SCHEMA_VERSION=2`，迁移 `sessions` 加 pinned/muted/zoom 列（旧 v1 库迁移保留 session，默认 zoom 1.05）；`persist_session` 跳过 private，保存 pinned/muted/zoom。`cargo test` 的 `v1_database_migrates_and_keeps_session` 等 5 项通过；review selftest `REVIEW_PRIVATE_UDF=true`（独立 `Private-session-<pid>-<ms>`，与 default UDF 不同、tab private、session rows==nonprivate==2），`REVIEW_SESSION=true rows=3 nonprivate=3 schema=2`。
+- **清除数据**：新增 `clear_browsing_data`（history/downloads SQLite，cache/cookies 走 `Profile.ClearBrowsingDataAll`，只在默认 profile）与 modal；
+  若没有非私密 web tab，engine 返回 false（不改写 profile_cleared），UI 不宣称清了 cache/cookie。快捷键 Ctrl+Shift+Delete 打开 modal。
+- 新增真实窗口 selftest：`tests/s3/run-s3-review-autotest.ps1`（独立 `EHONE_DATA_DIR` 和 `EHONE_WEBVIEW2_UDF`，生成 file URL 测试页，`EHONE_REVIEW_AUTOTEST=1`，日志 `tests/s3/out/s3-review-autotest.log`）。它覆盖：page loaded、native find、zoom、mute、find insensitive/case/next/prev/wrap/stop、private UDF/session exclusion、duplicate/reopen inheritance、session v1→v2 读回。
+
+### 仍未做/边界（如实）
+
+- 网页右键采用 WebView2 原生菜单，未做自定义自绘 menu 的「中文新标签打开/剪切复制粘贴」逐项命令；原生「在新窗口中打开链接」在本应用被 NewWindowRequested 处理为同窗口新 tab（已实测）。
+- 静音验证到 `IsMuted` COM readback 与 state 一致，没做声学录音；无真实音频文件测试。
+- 多尺寸视觉回归（1024×700 / 1440×900 / 1920×1080）、DPI 全覆盖、可访问性/键盘焦点环全矩阵仍没做；本轮只做了 CUA 的 1 个 live screen。
+- `Find` 需要 Runtime 支持 `ICoreWebView2_28` / `Environment15`（本机 Runtime 159.0.4402.78 支持）；旧 Runtime 会显示明确 error，无 fallback 查找。
+- `bookmark_update` 的 folder 参数仍忽略（签名保留）；`clear_browsing_data` 在全部 tab 为 private 时只能清 SQLite history/downloads，profile cache/cookies 返回 false，不假称已清。
+- 新增 `webview2-com` 直接依赖（src-tauri）以调用 main controller `MoveFocus`；仍只使用 Tauri 2 + WebView2 + Rust + React/TS + SQLite。

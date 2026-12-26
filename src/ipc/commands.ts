@@ -45,3 +45,18 @@ export const setContentHidden = (hidden: boolean) => invoke<boolean>('set_conten
 export const introApply = (payload: any) => invoke<any>('intro_apply', { payload })
 export const restartIntro = () => invoke<any>('restart_intro')
 export const searchEngines = () => invoke<{ key: string; name: string }[]>('search_engines')
+// S3 review fixes
+export const tabsCreatePrivate = (background = false) => invoke<number>('tabs_create_private', { background })
+export const bookmarkUpdate = (id: number, title: string, url: string, folder = '') => invoke<number>('bookmark_update', { id, title, url, folder })
+export const findStart = (query: string, caseSensitive = false) => invoke<boolean>('find_start', { query, caseSensitive })
+export const findNext = () => invoke<void>('find_next')
+export const findPrev = () => invoke<void>('find_prev')
+export const findStop = () => invoke<void>('find_stop')
+export const setFindbarVisible = (visible: boolean) => invoke<boolean>('set_findbar_visible', { visible })
+export const clearBrowsingData = (opts: { history?: boolean; downloads?: boolean; cache?: boolean; cookies?: boolean }) => invoke<any>('clear_browsing_data', opts)
+export const openDevtools = () => invoke<void>('open_devtools')
+export const clipboardWrite = (text: string) => invoke<void>('clipboard_write', { text })
+export const themeResolved = () => invoke<string>('theme_resolved')
+export const tabEngineMuted = (id: number) => invoke<boolean | null>('tab_engine_muted', { id })
+
+export const focusShell = () => invoke<void>('focus_shell')

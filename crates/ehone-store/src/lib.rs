@@ -7,7 +7,7 @@ use std::path::Path;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 pub const HISTORY_CAP: i64 = 1000;
 pub const DOWNLOADS_CAP: i64 = 500;
 
@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS sessions(
   window_id INTEGER NOT NULL, tab_index INTEGER NOT NULL, url TEXT NOT NULL DEFAULT '',
   virtual_url TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(window_id, tab_index));
+"#;
+
+/// v2: session tabs persist pinned / muted / zoom (legacy rows get safe defaults).
+const MIGRATION_V2: &str = r#"
+ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN zoom REAL NOT NULL DEFAULT 1.05;
 "#;
 
 pub struct Store {
@@ -83,13 +90,23 @@ pub struct SessionTab {
     pub url: String,
     pub virtual_url: String,
     pub active: bool,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default = "default_zoom")]
+    pub zoom: f64,
 }
+fn default_zoom() -> f64 { 1.05 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionRow {
     pub tab_index: i64,
     pub url: String,
     pub virtual_url: String,
     pub active: bool,
+    pub pinned: bool,
+    pub muted: bool,
+    pub zoom: f64,
 }
 
 fn now() -> i64 {
@@ -117,14 +134,24 @@ impl Store {
     }
 
     fn migrate(&mut self) -> Result<()> {
-        let v: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if v == 0 {
-            self.conn.execute_batch(SCHEMA_V1)?;
-            self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            self.meta_set("schema_version", &SCHEMA_VERSION.to_string())?;
-        } else if v > SCHEMA_VERSION {
+        let mut v: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if v > SCHEMA_VERSION {
             return Err(format!("db schema {v} newer than supported {SCHEMA_VERSION}").into());
         }
+        if v == 0 {
+            self.conn.execute_batch(SCHEMA_V1)?;
+            self.conn.pragma_update(None, "user_version", 1)?;
+            v = 1;
+        }
+        if v == 1 {
+            self.conn.execute_batch(MIGRATION_V2)?;
+            self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            v = SCHEMA_VERSION;
+        }
+        if v != SCHEMA_VERSION {
+            return Err(format!("db schema {v} migration incomplete (expected {SCHEMA_VERSION})").into());
+        }
+        self.meta_set("schema_version", &SCHEMA_VERSION.to_string())?;
         Ok(())
     }
 
@@ -184,6 +211,12 @@ impl Store {
     pub fn bookmark_delete(&self, id: i64) -> Result<usize> {
         Ok(self.conn.execute("DELETE FROM bookmarks WHERE id=?1", params![id])?)
     }
+    pub fn bookmark_update(&self, id: i64, title: &str, url: &str, ts: i64) -> Result<usize> {
+        let url = url.trim();
+        if url.is_empty() { return Err("bookmark url is empty".into()); }
+        let t = if title.trim().is_empty() { url } else { title.trim() };
+        Ok(self.conn.execute("UPDATE bookmarks SET title=?1, url=?2, updated_at=?3 WHERE id=?4", params![t, url, ts, id])?)
+    }
     pub fn bookmark_count(&self) -> Result<i64> {
         Ok(self.conn.query_row("SELECT COUNT(*) FROM bookmarks", [], |r| r.get(0))?)
     }
@@ -211,6 +244,7 @@ impl Store {
     pub fn history_clear(&self) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history", [])?) }
 
     // ---------- downloads ----------
+    pub fn downloads_clear(&self) -> Result<usize> { Ok(self.conn.execute("DELETE FROM downloads", [])?) }
     pub fn downloads_list(&self) -> Result<Vec<DownloadRow>> {
         let mut st = self.conn.prepare("SELECT id,title,url,path,managed_root,timestamp,received,total,state,completed_at,error FROM downloads ORDER BY timestamp DESC")?;
         let rows = st.query_map([], |r| Ok(DownloadRow { id:r.get(0)?, title:r.get(1)?, url:r.get(2)?, path:r.get(3)?, managed_root:r.get(4)?, timestamp:r.get(5)?, received:r.get(6)?, total:r.get(7)?, state:r.get(8)?, completed_at:r.get(9)?, error:r.get(10)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -224,16 +258,18 @@ impl Store {
 
     // ---------- sessions ----------
     pub fn session_save(&self, window_id: i64, tabs: &[SessionTab]) -> Result<()> {
-        self.conn.execute("DELETE FROM sessions WHERE window_id=?1", params![window_id])?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM sessions WHERE window_id=?1", params![window_id])?;
         for (i, t) in tabs.iter().enumerate() {
-            self.conn.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active) VALUES(?1,?2,?3,?4,?5)",
-                params![window_id, i as i64, t.url, t.virtual_url, if t.active {1} else {0}])?;
+            tx.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active,pinned,muted,zoom) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                params![window_id, i as i64, t.url, t.virtual_url, if t.active {1} else {0}, if t.pinned {1} else {0}, if t.muted {1} else {0}, t.zoom])?;
         }
+        tx.commit()?;
         Ok(())
     }
     pub fn session_load(&self, window_id: i64) -> Result<Vec<SessionRow>> {
-        let mut st = self.conn.prepare("SELECT tab_index,url,virtual_url,active FROM sessions WHERE window_id=?1 ORDER BY tab_index")?;
-        let rows = st.query_map(params![window_id], |r| Ok(SessionRow { tab_index:r.get(0)?, url:r.get(1)?, virtual_url:r.get(2)?, active:r.get(3)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut st = self.conn.prepare("SELECT tab_index,url,virtual_url,active,pinned,muted,zoom FROM sessions WHERE window_id=?1 ORDER BY tab_index")?;
+        let rows = st.query_map(params![window_id], |r| Ok(SessionRow { tab_index:r.get(0)?, url:r.get(1)?, virtual_url:r.get(2)?, active:r.get(3)?, pinned:r.get::<_, i64>(4)? != 0, muted:r.get::<_, i64>(5)? != 0, zoom:r.get(6)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     }
     pub fn session_clear(&self, window_id: i64) -> Result<()> { self.conn.execute("DELETE FROM sessions WHERE window_id=?1", params![window_id])?; Ok(()) }
@@ -305,13 +341,13 @@ impl Store {
             for (orig, t) in tabs.iter().enumerate() {
                 if t.get("private").and_then(|x| x.as_bool()).unwrap_or(false) { rep.skipped.push("session:private".into()); continue; }
                 if active_orig == Some(orig as i64) { active_new = Some(sts.len()); }
-                sts.push(SessionTab { url: t.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string(), virtual_url: t.get("virtual_url").and_then(|x| x.as_str()).unwrap_or("").to_string(), active: false });
+                sts.push(SessionTab { url: t.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string(), virtual_url: t.get("virtual_url").and_then(|x| x.as_str()).unwrap_or("").to_string(), active: false, pinned: t.get("pinned").and_then(|x| x.as_bool()).unwrap_or(false), muted: t.get("muted").and_then(|x| x.as_bool()).unwrap_or(false), zoom: t.get("zoom").and_then(|x| x.as_f64()).unwrap_or(1.05) });
             }
             if active_new.is_none() && !sts.is_empty() { active_new = Some(0); }
             if let Some(i) = active_new { sts[i].active = true; }
             tx.execute("DELETE FROM sessions WHERE window_id=1", []).ok();
             for (i, t) in sts.iter().enumerate() {
-                tx.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active) VALUES(1,?1,?2,?3,?4)", params![i as i64, t.url, t.virtual_url, if t.active { 1 } else { 0 }])?;
+                tx.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active,pinned,muted,zoom) VALUES(1,?1,?2,?3,?4,?5,?6,?7)", params![i as i64, t.url, t.virtual_url, if t.active { 1 } else { 0 }, if t.pinned { 1 } else { 0 }, if t.muted { 1 } else { 0 }, t.zoom])?;
             }
             rep.session_tabs = sts.len();
             rep.session_imported = true;
@@ -333,9 +369,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn schema_v1_creates_all_tables() {
+    fn schema_v2_creates_all_tables() {
         let s = Store::open_in_memory().unwrap();
-        assert_eq!(s.schema_version().unwrap(), 1);
+        assert_eq!(s.schema_version().unwrap(), 2);
         let mut st = s.conn.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").unwrap();
         let names: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
         for t in ["meta","settings","bookmarks","history","history_visits","downloads","site_permissions","sessions"] {
@@ -369,9 +405,37 @@ mod tests {
     #[test]
     fn session_roundtrip() {
         let s = Store::open_in_memory().unwrap();
-        let tabs = vec![SessionTab{url:"https://a.test".into(), virtual_url:"".into(), active:true}, SessionTab{url:"".into(), virtual_url:"newtab".into(), active:false}];
+        let tabs = vec![
+            SessionTab{url:"https://a.test".into(), virtual_url:"".into(), active:true, pinned:true, muted:true, zoom:1.25},
+            SessionTab{url:"".into(), virtual_url:"newtab".into(), active:false, pinned:false, muted:false, zoom:1.05},
+        ];
         s.session_save(1, &tabs).unwrap();
         let r = s.session_load(1).unwrap();
-        assert_eq!(r.len(), 2); assert_eq!(r[0].url, "https://a.test"); assert!(r[0].active); assert_eq!(r[1].virtual_url, "newtab");
+        assert_eq!(r.len(), 2); assert_eq!(r[0].url, "https://a.test"); assert!(r[0].active);
+        assert!(r[0].pinned); assert!(r[0].muted); assert_eq!(r[0].zoom, 1.25);
+        assert_eq!(r[1].virtual_url, "newtab");
+    }
+
+    #[test]
+    fn v1_database_migrates_and_keeps_session() {
+        let dir = std::env::temp_dir().join(format!("ehone-store-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ehone.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA_V1).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            conn.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active) VALUES(1,0,'https://old.test','',1)", []).unwrap();
+        }
+        let s = Store::open(&path).unwrap();
+        assert_eq!(s.schema_version().unwrap(), 2);
+        let r = s.session_load(1).unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].url, "https://old.test");
+        assert_eq!(r[0].zoom, 1.05);
+        assert!(!r[0].pinned);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

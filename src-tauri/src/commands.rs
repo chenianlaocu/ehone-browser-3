@@ -19,6 +19,11 @@ pub fn tabs_activate(id: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn tabs_create_private(background: Option<bool>) -> Result<u64, String> {
+    state::with_state(|s| s.create_private_tab(background.unwrap_or(false))).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+#[tauri::command]
 pub fn tabs_close(id: u64) -> Result<(), String> {
     state::with_state(|s| s.close_tab(id)).unwrap_or_else(|| Err("state not initialised".into()))
 }
@@ -83,12 +88,29 @@ pub fn legacy_import(dir: String) -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 pub fn bookmark_add(title: String, url: String, folder: Option<String>) -> Result<i64, String> {
-    state::with_state(|s| { let r = s.store.bookmark_add(&title, &url, folder.as_deref().unwrap_or(""), 0).map_err(|e| e.to_string()); if r.is_ok() { s.refresh_autocomplete(); } r }).unwrap_or_else(|| Err("state not initialised".into()))
+    let r = state::with_state(|s| { let r = s.store.bookmark_add(&title, &url, folder.as_deref().unwrap_or(""), 0).map_err(|e| e.to_string()); if r.is_ok() { s.refresh_autocomplete(); } r }).unwrap_or_else(|| Err("state not initialised".into()));
+    if r.is_ok() { state::emit_bookmarks_changed(); }
+    r
 }
 
 #[tauri::command]
 pub fn bookmark_delete(id: i64) -> Result<usize, String> {
-    state::with_state(|s| { let r = s.store.bookmark_delete(id).map_err(|e| e.to_string()); if r.is_ok() { s.refresh_autocomplete(); } r }).unwrap_or_else(|| Err("state not initialised".into()))
+    let r = state::with_state(|s| { let r = s.store.bookmark_delete(id).map_err(|e| e.to_string()); if r.is_ok() { s.refresh_autocomplete(); } r }).unwrap_or_else(|| Err("state not initialised".into()));
+    if r.is_ok() { state::emit_bookmarks_changed(); }
+    r
+}
+
+#[tauri::command]
+pub fn bookmark_update(id: i64, title: String, url: String, folder: Option<String>) -> Result<usize, String> {
+    let r = state::with_state(|s| {
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let r = s.store.bookmark_update(id, &title, &url, ts).map_err(|e| e.to_string());
+        if r.is_ok() { s.refresh_autocomplete(); }
+        r
+    }).unwrap_or_else(|| Err("state not initialised".into()));
+    if r.is_ok() { state::emit_bookmarks_changed(); }
+    let _ = folder;
+    r
 }
 
 #[tauri::command]
@@ -152,7 +174,9 @@ pub fn bookmark_bar_items(limit: Option<u32>) -> Vec<serde_json::Value> {
 }
 #[tauri::command]
 pub fn bookmark_toggle_current() -> Result<bool, String> {
-    state::with_state(|s| s.toggle_bookmark_current()).unwrap_or_else(|| Err("state not initialised".into()))
+    let r = state::with_state(|s| s.toggle_bookmark_current()).unwrap_or_else(|| Err("state not initialised".into()));
+    if r.is_ok() { state::emit_bookmarks_changed(); }
+    r
 }
 #[tauri::command]
 pub fn context_menu_model(kind: String) -> serde_json::Value {
@@ -200,4 +224,60 @@ pub fn restart_intro() -> Result<serde_json::Value, String> {
 #[tauri::command]
 pub fn search_engines() -> serde_json::Value {
     serde_json::json!(ehone_core::search::SEARCH_ENGINES.iter().map(|e| serde_json::json!({"key": e.key, "name": e.name})).collect::<Vec<_>>())
+}
+// ---------------- S3 review fixes: real WebView2 bridge commands ----------------
+#[tauri::command]
+pub fn find_start(query: String, case_sensitive: Option<bool>) -> Result<bool, String> {
+    state::with_state(|s| s.find_start(&query, case_sensitive.unwrap_or(false))).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn find_next() -> Result<(), String> {
+    state::with_state(|s| s.find_next()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn find_prev() -> Result<(), String> {
+    state::with_state(|s| s.find_prev()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn find_stop() -> Result<(), String> {
+    state::with_state(|s| s.find_stop()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn set_findbar_visible(visible: bool) -> bool {
+    state::with_state(|s| s.set_findbar_visible(visible)).unwrap_or(false)
+}
+#[tauri::command]
+pub fn clear_browsing_data(history: Option<bool>, downloads: Option<bool>, cache: Option<bool>, cookies: Option<bool>) -> Result<serde_json::Value, String> {
+    state::with_state(|s| s.clear_browsing_data(history.unwrap_or(false), downloads.unwrap_or(false), cache.unwrap_or(false), cookies.unwrap_or(false))).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn open_devtools() -> Result<(), String> {
+    state::with_state(|s| s.open_devtools()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn clipboard_write(text: String) -> Result<(), String> {
+    state::with_state(|s| s.clipboard_write(&text)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn theme_resolved() -> String {
+    state::with_state(|s| state::theme_from_settings(&s.settings)).unwrap_or_else(|| "light".to_string())
+}
+#[tauri::command]
+pub fn tab_engine_muted(id: u64) -> Option<bool> {
+    state::with_state(|s| s.engine_muted(id)).flatten()
+}
+
+
+#[tauri::command]
+pub fn focus_shell(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let w = app.get_webview_window("main").ok_or_else(|| "no main window".to_string())?;
+    // Window::set_focus() leaves input in the remote content controller. MoveFocus on the
+    // Tauri main webview's own CoreWebView2Controller actually returns keyboard focus to the shell.
+    w.with_webview(|pw| {
+        let c = pw.controller();
+        let _ = unsafe {
+            c.MoveFocus(webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
+        };
+    }).map_err(|e| e.to_string())
 }

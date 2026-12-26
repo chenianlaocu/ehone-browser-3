@@ -10,6 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter};
+use windows::core::w;
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use ehone_core::autocomplete::{self, AcEntry, AutocompleteIndex, BookmarkLike, HistoryLike};
 use ehone_engine::{Engine, TabEvent};
@@ -19,6 +22,8 @@ use ehone_store::{SessionTab, Store};
 pub const CONTENT_TOP_CSS: f64 = 88.0;
 /// S3 bookmark bar adds 30 CSS px below the toolbar while `show_bookmark_bar` is on.
 pub const BOOKMARK_BAR_CSS: f64 = 30.0;
+/// Find bar adds 44 CSS px of chrome below bookmark bar while open.
+pub const FIND_BAR_CSS: f64 = 44.0;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -38,6 +43,7 @@ pub struct TabRec {
     pub pinned: bool,
     pub muted: bool,
     pub zoom: f64,
+    pub private_: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -69,6 +75,7 @@ pub struct BrowserSnapshot {
     pub settings: Value,
     pub theme: String,
     pub fullscreen: bool,
+    pub find_native: bool,
 }
 
 #[derive(Clone)]
@@ -80,6 +87,7 @@ struct ClosedTab {
     pinned: bool,
     muted: bool,
     zoom: f64,
+    private_: bool,
 }
 
 pub struct AppState {
@@ -97,6 +105,9 @@ pub struct AppState {
     pub intro_step: u32,
     scale: f64,
     content_hidden: bool,
+    findbar_visible: bool,
+    last_context: Option<ehone_engine::ContextInfo>,
+    last_find: Option<(u64, i32, i32)>,
 }
 
 thread_local! {
@@ -106,6 +117,10 @@ thread_local! {
 }
 
 enum DeferredOp { CreateEngineTab { id: u64, url: String } }
+
+fn emit_event(event: &str, payload: impl Serialize + Clone) {
+    if let Some(app) = APP.get() { let _ = app.emit(event, payload); }
+}
 
 fn schedule_create_engine_tab(id: u64, url: &str) {
     DEFERRED.with(|q| q.borrow_mut().push_back(DeferredOp::CreateEngineTab { id, url: url.to_string() }));
@@ -126,11 +141,21 @@ pub fn drain_deferred() {
             // Take the state out for this section; re-entrant with_state() then returns None.
             let st = STATE.with(|c| c.borrow_mut().take());
             if let Some(mut st) = st {
-                if st.index_of(id).is_some() && !st.engine.has_tab(id) {
-                    if let Err(e) = st.engine.new_tab(id) { eprintln!("deferred new_tab: {e}"); }
-                    if st.active == Some(id) { st.engine.set_active(Some(id)); }
-                    let _ = st.engine.navigate(id, &url);
-                    if let Some(i) = st.index_of(id) { st.tabs[i].loading = true; }
+                if let Some(i) = st.index_of(id) {
+                    if !st.engine.has_tab(id) {
+                        let private_ = st.tabs[i].private_;
+                        let muted = st.tabs[i].muted;
+                        let zoom = st.tabs[i].zoom;
+                        let created = if private_ { st.engine.new_private_tab(id) } else { st.engine.new_tab(id) };
+                        if let Err(e) = created { eprintln!("deferred new_tab: {e}"); }
+                        else {
+                            let _ = st.engine.set_zoom(id, zoom);
+                            let _ = st.engine.set_muted(id, muted);
+                            if st.active == Some(id) && !st.content_hidden { st.engine.set_active(Some(id)); }
+                            let _ = st.engine.navigate(id, &url);
+                            st.tabs[i].loading = true;
+                        }
+                    }
                 }
                 STATE.with(|c| *c.borrow_mut() = Some(st));
             }
@@ -139,12 +164,27 @@ pub fn drain_deferred() {
     pump_and_emit();
 }
 
-fn on_engine_event(id: u64, ev: TabEvent) {
+fn on_engine_event(id: u64, ev: TabEvent) -> bool {
+    if let TabEvent::Accelerator { vk, ctrl, alt, shift } = ev {
+        let action = STATE.with(|c| match c.try_borrow() {
+            Ok(g) => g.as_ref().and_then(|st| ehone_core::shortcuts::action_for_vk(&st.settings, vk, ctrl, alt, shift)),
+            Err(_) => None,
+        });
+        if let Some(action) = action {
+            emit_event("browser://accelerator", json!({"action": action, "tabId": id}));
+            return true;
+        }
+        return false;
+    }
     let should_persist = matches!(ev, TabEvent::UrlChanged(_) | TabEvent::LoadingCompleted(_));
+    // Shell-owned menus (tab/bookmark) are React; web page context menus stay WebView2 native.
+    // ContextMenuRequested only supplies target metadata, so never mark the native event handled.
+    let handled = !matches!(ev, TabEvent::ContextMenu(_));
     EVENTS.with(|q| q.borrow_mut().push_back((id, ev)));
     pump_events();
     if should_persist { STATE.with(|c| { if let Ok(g) = c.try_borrow() { if let Some(st) = g.as_ref() { st.persist_session(); } } }); }
     emit_snapshot();
+    handled
 }
 
 fn pump_events() {
@@ -162,8 +202,12 @@ fn pump_events() {
 pub fn snapshot() -> BrowserSnapshot {
     STATE.with(|c| match c.borrow().as_ref() {
         Some(st) => st.snapshot(),
-        None => BrowserSnapshot { tabs: vec![], active: None, window_id: 1, runtime_version: String::new(), settings: Value::Null, theme: "light".to_string(), fullscreen: false },
+        None => BrowserSnapshot { tabs: vec![], active: None, window_id: 1, runtime_version: String::new(), settings: Value::Null, theme: "light".to_string(), fullscreen: false, find_native: false },
     })
+}
+
+pub fn emit_bookmarks_changed() {
+    emit_event("bookmarks://changed", json!({}));
 }
 
 pub fn emit_snapshot() {
@@ -218,6 +262,14 @@ pub fn parse_internal_input(text: &str) -> Option<String> {
     Some(page.to_string())
 }
 
+fn default_zoom_from_settings(settings: &Value) -> f64 {
+    settings.get("default_zoom").and_then(|v| v.as_f64()).unwrap_or(1.05).clamp(0.5, 2.5)
+}
+
+fn normalize_zoom(z: f64, fallback: f64) -> f64 {
+    if z.is_finite() { z.clamp(0.5, 2.5) } else { fallback }
+}
+
 pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(), String> {
     let rt = ehone_engine::runtime_version().unwrap_or_default();
     let dir = v3_dir();
@@ -231,6 +283,7 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     let rows = if restore { store.session_load(1).unwrap_or_default() } else { Vec::new() };
     let mut tabs: Vec<TabRec> = Vec::new();
     let mut active_id: Option<u64> = None;
+    let fallback_zoom = default_zoom_from_settings(&settings);
     if !rows.is_empty() {
         let mut id = 1u64;
         for r in rows {
@@ -243,25 +296,28 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
             } else if r.url.starts_with("http://") || r.url.starts_with("https://") || r.url.starts_with("file://") {
                 (TabKind::Web, None, r.url.clone(), String::new())
             } else { (TabKind::NewTab, None, String::new(), "新标签页".to_string()) };
-            tabs.push(TabRec { id, kind, page, url, title, loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
+            tabs.push(TabRec { id, kind, page, url, title, loading: false, can_go_back: false, can_go_forward: false, pinned: r.pinned, muted: r.muted, zoom: normalize_zoom(r.zoom, fallback_zoom), private_: false });
             if r.active && active_id.is_none() { active_id = Some(id); }
             id += 1;
         }
         for t in tabs.iter_mut() { if t.kind == TabKind::Web {
-            let _ = engine.new_tab(t.id);
-            let _ = engine.navigate(t.id, &t.url);
-            t.loading = true;
+            if engine.new_tab(t.id).is_ok() {
+                let _ = engine.set_zoom(t.id, t.zoom);
+                let _ = engine.set_muted(t.id, t.muted);
+                let _ = engine.navigate(t.id, &t.url);
+                t.loading = true;
+            }
         }}
     }
     if tabs.is_empty() {
-        tabs.push(TabRec { id: 1, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页".to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
+        tabs.push(TabRec { id: 1, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页".to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: fallback_zoom, private_: false });
         active_id = Some(1);
     }
     let next_id = tabs.iter().map(|t| t.id).max().unwrap_or(0) + 1;
     let active = active_id.or(Some(tabs[0].id));
     if let Some(a) = active { if let Some(i) = tabs.iter().position(|t| t.id == a) { if tabs[i].kind == TabKind::Web { engine.set_active(Some(a)); } else { engine.set_active(None); } } }
 
-    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, scale, content_hidden: false };
+    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, scale, content_hidden: false, findbar_visible: false, last_context: None, last_find: None };
     st.refresh_autocomplete();
     let _ = APP.set(app);
     STATE.with(|c| *c.borrow_mut() = Some(st));
@@ -273,18 +329,42 @@ pub fn chrome_top_css(settings: &Value) -> f64 {
     CONTENT_TOP_CSS + if settings.get("show_bookmark_bar").and_then(|v| v.as_bool()).unwrap_or(true) { BOOKMARK_BAR_CSS } else { 0.0 }
 }
 
+fn local_now_minutes() -> u32 {
+    let st = unsafe { GetLocalTime() };
+    (st.wHour as u32) * 60 + st.wMinute as u32
+}
+
+/// Windows system dark mode (HKCU ...\Themes\Personalize\AppsUseLightTheme == 0).
+fn system_dark_mode() -> bool {
+    let mut val: u32 = 1;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut val as *mut u32 as *mut std::ffi::c_void),
+            Some(&mut size),
+        )
+    };
+    r.0 == 0 && val == 0
+}
+
+/// Single backend theme resolver: local clock + OS theme for system mode, shared by React data-theme & snapshot.
 pub fn theme_from_settings(settings: &Value) -> String {
     let mode = settings.get("theme_mode").and_then(|v| v.as_str()).unwrap_or("system");
     let start = settings.get("theme_schedule_start").and_then(|v| v.as_str()).unwrap_or("20:00");
     let end = settings.get("theme_schedule_end").and_then(|v| v.as_str()).unwrap_or("07:00");
-    let now_min = ((now_unix() % 86400) / 60) as u32;
-    ehone_core::theme::resolve_theme(mode, false, now_min, start, end).to_string()
+    let system_dark = mode == "system" && system_dark_mode();
+    ehone_core::theme::resolve_theme(mode, system_dark, local_now_minutes(), start, end).to_string()
 }
 
 pub fn resize(scale: f64) {
     STATE.with(|c| { if let Ok(mut g) = c.try_borrow_mut() { if let Some(st) = g.as_mut() {
         st.scale = scale;
-        st.engine.set_content_top((chrome_top_css(&st.settings) * scale).round() as i32); st.engine.resize();
+        st.engine.set_content_top((st.effective_top_css() * scale).round() as i32); st.engine.resize();
     }}});
 }
 
@@ -295,12 +375,23 @@ impl AppState {
             kind: match t.kind { TabKind::Web => "web", TabKind::NewTab => "newtab", TabKind::Internal => "internal" },
             page: t.page.clone(), url: t.url.clone(), title: t.title.clone(), loading: t.loading,
             can_go_back: t.can_go_back, can_go_forward: t.can_go_forward,
-            private_: false, favicon: None, pinned: t.pinned, muted: t.muted, zoom: t.zoom,
+            private_: t.private_, favicon: None, pinned: t.pinned, muted: t.muted, zoom: t.zoom,
         }).collect();
-        BrowserSnapshot { tabs, active: self.active, window_id: 1, runtime_version: self.runtime_version.clone(), settings: self.settings.clone(), theme: theme_from_settings(&self.settings), fullscreen: self.fullscreen }
+        BrowserSnapshot { tabs, active: self.active, window_id: 1, runtime_version: self.runtime_version.clone(), settings: self.settings.clone(), theme: theme_from_settings(&self.settings), fullscreen: self.fullscreen, find_native: self.engine.find_native_supported() }
     }
 
     fn index_of(&self, id: u64) -> Option<usize> { self.tabs.iter().position(|t| t.id == id) }
+
+    fn effective_top_css(&self) -> f64 {
+        chrome_top_css(&self.settings) + if self.findbar_visible { FIND_BAR_CSS } else { 0.0 }
+    }
+
+    pub fn set_findbar_visible(&mut self, visible: bool) -> bool {
+        self.findbar_visible = visible;
+        self.engine.set_content_top((self.effective_top_css() * self.scale).round() as i32);
+        self.engine.resize();
+        visible
+    }
 
     pub fn refresh_autocomplete(&mut self) {
         let hist = self.store.history_list(1000).unwrap_or_default();
@@ -315,12 +406,13 @@ impl AppState {
     fn persist_session(&self) {
         let mut sts = Vec::new();
         for t in &self.tabs {
+            if t.private_ { continue; }
             let (url, vu) = match t.kind {
                 TabKind::Web => (t.url.clone(), String::new()),
                 TabKind::NewTab => (String::new(), "newtab".to_string()),
                 TabKind::Internal => (String::new(), format!("ehone://{}", t.page.clone().unwrap_or_default())),
             };
-            sts.push(SessionTab { url, virtual_url: vu, active: self.active == Some(t.id) });
+            sts.push(SessionTab { url, virtual_url: vu, active: self.active == Some(t.id), pinned: t.pinned, muted: t.muted, zoom: t.zoom });
         }
         let _ = self.store.session_save(1, &sts);
     }
@@ -345,12 +437,22 @@ impl AppState {
             }
             TabEvent::HistoryChanged { can_go_back, can_go_forward } => { self.tabs[i].can_go_back = can_go_back; self.tabs[i].can_go_forward = can_go_forward; }
             TabEvent::NewWindowRequested(_) => {}
+            TabEvent::FindResult { active, total } => {
+                self.last_find = Some((id, active, total));
+                emit_event("find://result", json!({"tabId": id, "active": active, "total": total}));
+            }
+            TabEvent::ContextMenu(info) => {
+                self.last_context = Some(info.clone());
+                emit_event("browser://context", json!({"tabId": id, "kind": info.kind, "link": info.link, "source": info.source, "editable": info.editable, "selection": info.selection}));
+            }
+            TabEvent::Accelerator { .. } => {}
         }
     }
 
     fn make_newtab(&mut self) -> u64 {
         let id = self.next_id; self.next_id += 1;
-        self.tabs.push(TabRec { id, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页".to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
+        let zoom = default_zoom_from_settings(&self.settings);
+        self.tabs.push(TabRec { id, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页".to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom, private_: false });
         id
     }
 
@@ -364,11 +466,22 @@ impl AppState {
     pub fn create_tab(&mut self, url: Option<String>, background: bool) -> Result<u64, String> {
         if let Some(u) = url {
             let id = self.next_id; self.next_id += 1;
-            self.tabs.push(TabRec { id, kind: TabKind::Web, page: None, url: u.clone(), title: String::new(), loading: true, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
+            let zoom = default_zoom_from_settings(&self.settings);
+            self.tabs.push(TabRec { id, kind: TabKind::Web, page: None, url: u.clone(), title: String::new(), loading: true, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom, private_: false });
             if !background { self.active = Some(id); }
             schedule_create_engine_tab(id, &u);
             Ok(id)
         } else { let id = self.make_newtab(); if !background { self.activate(id)?; } Ok(id) }
+    }
+
+    /// Private tab: starts as React NewTab; first navigation creates a WebView2 controller in the
+    /// app-session private UDF (never the default profile, never session-persisted).
+    pub fn create_private_tab(&mut self, background: bool) -> Result<u64, String> {
+        let id = self.next_id; self.next_id += 1;
+        let zoom = default_zoom_from_settings(&self.settings);
+        self.tabs.push(TabRec { id, kind: TabKind::NewTab, page: None, url: String::new(), title: "新标签页（私密）".to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom, private_: true });
+        if !background { self.activate(id)?; }
+        Ok(id)
     }
 
     pub fn activate_tab(&mut self, id: u64) -> Result<(), String> { self.activate(id) }
@@ -378,7 +491,7 @@ impl AppState {
         if self.tabs[i].pinned { return Err("已固定标签页不能关闭，请先取消固定".to_string()); }
         let was_active = self.active == Some(id);
         { let t = &self.tabs[i];
-          self.closed_tabs.push(ClosedTab { kind: t.kind, page: t.page.clone(), url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, muted: t.muted, zoom: t.zoom });
+          self.closed_tabs.push(ClosedTab { kind: t.kind, page: t.page.clone(), url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, muted: t.muted, zoom: t.zoom, private_: t.private_ });
           if self.closed_tabs.len() > 20 { self.closed_tabs.remove(0); } }
         self.tabs.remove(i);
         if self.engine.has_tab(id) { self.engine.close_tab(id); }
@@ -393,13 +506,20 @@ impl AppState {
     }
     pub fn toggle_mute(&mut self, id: u64) -> Result<bool, String> {
         let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
-        self.tabs[i].muted = !self.tabs[i].muted; Ok(self.tabs[i].muted)
+        let next = !self.tabs[i].muted;
+        // Engine first: if WebView2 rejects SetIsMuted, UI state must not lie.
+        if self.tabs[i].kind == TabKind::Web && self.engine.has_tab(id) {
+            self.engine.set_muted(id, next)?;
+        }
+        self.tabs[i].muted = next;
+        Ok(next)
     }
     pub fn duplicate_tab(&mut self, id: u64) -> Result<u64, String> {
         let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
-        let (kind, page, url, title, zoom) = (self.tabs[i].kind, self.tabs[i].page.clone(), self.tabs[i].url.clone(), self.tabs[i].title.clone(), self.tabs[i].zoom);
+        // Inheritance rule: URL/type + zoom/muted/private are cloned; pinned is false on the duplicate.
+        let (kind, page, url, title, zoom, muted, private_) = (self.tabs[i].kind, self.tabs[i].page.clone(), self.tabs[i].url.clone(), self.tabs[i].title.clone(), self.tabs[i].zoom, self.tabs[i].muted, self.tabs[i].private_);
         let nid = self.next_id; self.next_id += 1;
-        self.tabs.push(TabRec { id: nid, kind, page, url: url.clone(), title, loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom });
+        self.tabs.push(TabRec { id: nid, kind, page, url: url.clone(), title, loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted, zoom, private_ });
         if kind == TabKind::Web && !url.is_empty() { schedule_create_engine_tab(nid, &url); }
         self.activate(nid)?;
         Ok(nid)
@@ -407,7 +527,7 @@ impl AppState {
     pub fn reopen_closed_tab(&mut self) -> Option<u64> {
         let c = self.closed_tabs.pop()?;
         let id = self.next_id; self.next_id += 1;
-        self.tabs.push(TabRec { id, kind: c.kind, page: c.page.clone(), url: c.url.clone(), title: c.title.clone(), loading: false, can_go_back: false, can_go_forward: false, pinned: c.pinned, muted: c.muted, zoom: c.zoom });
+        self.tabs.push(TabRec { id, kind: c.kind, page: c.page.clone(), url: c.url.clone(), title: c.title.clone(), loading: false, can_go_back: false, can_go_forward: false, pinned: c.pinned, muted: c.muted, zoom: c.zoom, private_: c.private_ });
         if c.kind == TabKind::Web && !c.url.is_empty() { schedule_create_engine_tab(id, &c.url); }
         let _ = self.activate(id);
         Some(id)
@@ -424,8 +544,11 @@ impl AppState {
     }
     pub fn set_zoom(&mut self, id: u64, z: f64) -> Result<f64, String> {
         let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
-        let zz = z.clamp(0.5, 2.5); self.tabs[i].zoom = zz;
-        if self.tabs[i].kind == TabKind::Web { let _ = self.engine.set_zoom(id, zz); }
+        let zz = normalize_zoom(z, default_zoom_from_settings(&self.settings));
+        if self.tabs[i].kind == TabKind::Web && self.engine.has_tab(id) {
+            self.engine.set_zoom(id, zz)?;
+        }
+        self.tabs[i].zoom = zz;
         Ok(zz)
     }
     pub fn zoom_step(&mut self, id: u64, dir: i32) -> Result<f64, String> {
@@ -465,6 +588,103 @@ impl AppState {
         };
         json!({"kind": kind, "items": items})
     }
+    fn active_web_id(&self) -> Result<u64, String> {
+        let id = self.active.ok_or_else(|| "no active tab".to_string())?;
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        if self.tabs[i].kind != TabKind::Web { return Err("当前标签页不是网页".to_string()); }
+        Ok(id)
+    }
+
+    pub fn find_start(&mut self, query: &str, case_sensitive: bool) -> Result<bool, String> {
+        let id = match self.active { Some(id) => id, None => return Ok(false) };
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        if self.tabs[i].kind != TabKind::Web { return Ok(false); }
+        if query.is_empty() {
+            let _ = self.engine.find_start(id, "", case_sensitive);
+            self.last_find = Some((id, -1, 0));
+            emit_event("find://result", json!({"tabId": id, "active": -1, "total": 0}));
+            return Ok(true);
+        }
+        self.engine.find_start(id, query, case_sensitive)?;
+        Ok(true)
+    }
+
+    pub fn find_next(&mut self) -> Result<(), String> {
+        let id = self.active.ok_or_else(|| "no active tab".to_string())?;
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        if self.tabs[i].kind == TabKind::Web { self.engine.find_next(id)?; }
+        Ok(())
+    }
+
+    pub fn find_prev(&mut self) -> Result<(), String> {
+        let id = self.active.ok_or_else(|| "no active tab".to_string())?;
+        let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
+        if self.tabs[i].kind == TabKind::Web { self.engine.find_previous(id)?; }
+        Ok(())
+    }
+
+    pub fn find_stop(&mut self) -> Result<(), String> {
+        // Closing/search cleared clears highlights in every web tab, so a tab switch cannot leave
+        // stale highlights behind in the tab we just left.
+        let mut active_web = None;
+        for t in &self.tabs {
+            if t.kind == TabKind::Web {
+                let _ = self.engine.find_stop(t.id);
+                if self.active == Some(t.id) { active_web = Some(t.id); }
+            }
+        }
+        if let Some(id) = active_web {
+            self.last_find = Some((id, -1, 0));
+            emit_event("find://result", json!({"tabId": id, "active": -1, "total": 0}));
+        }
+        Ok(())
+    }
+
+    pub fn clear_browsing_data(&mut self, history: bool, downloads: bool, cache: bool, cookies: bool) -> Result<Value, String> {
+        let mut cleared_history = 0usize;
+        let mut cleared_downloads = 0usize;
+        if history { cleared_history = self.store.history_clear().map_err(|e| e.to_string())?; }
+        if downloads { cleared_downloads = self.store.downloads_clear().map_err(|e| e.to_string())?; }
+        let mut profile_cleared = false;
+        if cache || cookies {
+            profile_cleared = self.engine.clear_browsing_data()?;
+        }
+        if history || downloads { self.refresh_autocomplete(); }
+        emit_event("data://cleared", json!({"history": history, "downloads": downloads, "cache": cache, "cookies": cookies}));
+        Ok(json!({"history": cleared_history, "downloads": cleared_downloads, "profile": profile_cleared}))
+    }
+
+    pub fn open_devtools(&mut self) -> Result<(), String> {
+        let id = self.active_web_id()?;
+        self.engine.open_devtools(id)
+    }
+
+    pub fn clipboard_write(&self, text: &str) -> Result<(), String> {
+        self.engine.clipboard_copy(text)
+    }
+
+    pub fn engine_muted(&self, id: u64) -> Option<bool> {
+        self.engine.is_muted(id)
+    }
+
+    /// Real controller zoom factor read back from WebView2, used by integration verification.
+    pub fn engine_zoom(&self, id: u64) -> Option<f64> {
+        self.engine.zoom(id)
+    }
+
+    /// Last FindResult delivered by the active controller: (tab id, active 0-based index, total).
+    pub fn last_find(&self) -> Option<(u64, i32, i32)> {
+        self.last_find
+    }
+
+    pub fn default_udf(&self) -> String {
+        self.engine.default_udf()
+    }
+
+    pub fn private_udf(&self) -> Option<String> {
+        self.engine.private_udf()
+    }
+
     pub fn set_content_hidden(&mut self, hidden: bool) -> bool {
         self.content_hidden = hidden;
         if hidden { self.engine.set_active(None); }
@@ -487,7 +707,8 @@ impl AppState {
             let id = self.tabs[i].id; if !background { self.activate(id)?; } return Ok(id);
         }
         let id = self.next_id; self.next_id += 1;
-        self.tabs.push(TabRec { id, kind: TabKind::Internal, page: Some(page.to_string()), url: format!("ehone://{page}"), title: internal_title(page).to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom: 1.05 });
+        let zoom = default_zoom_from_settings(&self.settings);
+        self.tabs.push(TabRec { id, kind: TabKind::Internal, page: Some(page.to_string()), url: format!("ehone://{page}"), title: internal_title(page).to_string(), loading: false, can_go_back: false, can_go_forward: false, pinned: false, muted: false, zoom, private_: false });
         if !background { self.activate(id)?; }
         Ok(id)
     }
@@ -534,7 +755,7 @@ impl AppState {
             if let Err(e) = self.store.settings_replace_all(o) { return Err(format!("settings write failed: {e}")); }
         }
         self.settings = newv.clone();
-        self.engine.set_content_top((chrome_top_css(&self.settings) * self.scale).round() as i32);
+        self.engine.set_content_top((self.effective_top_css() * self.scale).round() as i32);
         self.engine.resize();
         Ok(newv)
     }

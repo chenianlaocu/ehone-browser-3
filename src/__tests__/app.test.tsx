@@ -54,7 +54,7 @@ describe('App snapshot listener initialisation', () => {
 
   it('lets a live snapshot event win over a late initial snapshot response', async () => {
     let cb: AnyFn | undefined
-    h.listenHandler = async (_name: string, listener: AnyFn) => { cb = listener; return () => {} }
+    h.listenHandler = async (name: string, listener: AnyFn) => { if (name === 'tabs://snapshot') cb = listener; return () => {} }
     let resolveSnapshot: AnyFn | undefined
     h.invokeHandler = () => new Promise((res) => { resolveSnapshot = res })
 
