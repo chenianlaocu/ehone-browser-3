@@ -189,3 +189,80 @@ describe('S3.1 settings page + system theme', () => {
     window.matchMedia = orig
   })
 })
+
+describe('S3 fix: middle-click freeze + tab close gestures', () => {
+  const twoTabs = (settings: any = {}) => snap([
+    tab(1),
+    tab(2, { kind: 'internal', page: 'settings', url: 'ehone://settings', title: '设置' }),
+  ], 2, settings)
+
+  it('middle-click on a tab closes it (tab_close_middle_click default on)', async () => {
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => { if (cmd === 'browser_snapshot') return twoTabs(); return undefined }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('tab-2')).toBeTruthy())
+    const aux = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 })
+    await act(async () => { screen.getByTestId('tab-2').dispatchEvent(aux) })
+    await waitFor(() => expect(h.calls).toContain('invoke:tabs_close'))
+    expect(h.last).toEqual({ cmd: 'tabs_close', args: { id: 2 } })
+    expect(h.calls).not.toContain('invoke:tabs_activate')
+  })
+
+  it('middle-click on a tab does nothing when tab_close_middle_click is off', async () => {
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => { if (cmd === 'browser_snapshot') return twoTabs({ tab_close_middle_click: false }); return undefined }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('tab-2')).toBeTruthy())
+    const aux = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 })
+    await act(async () => { screen.getByTestId('tab-2').dispatchEvent(aux) })
+    expect(h.calls).not.toContain('invoke:tabs_close')
+  })
+
+  it('double-click on a tab closes it (tab_close_double_click default on)', async () => {
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => { if (cmd === 'browser_snapshot') return twoTabs(); return undefined }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('tab-1')).toBeTruthy())
+    await act(async () => { fireEvent.doubleClick(screen.getByTestId('tab-1')) })
+    await waitFor(() => expect(h.calls).toContain('invoke:tabs_close'))
+    expect(h.last).toEqual({ cmd: 'tabs_close', args: { id: 1 } })
+  })
+
+  it('double-click on a tab does nothing when tab_close_double_click is off', async () => {
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = async (cmd: string) => { if (cmd === 'browser_snapshot') return twoTabs({ tab_close_double_click: false }); return undefined }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('tab-1')).toBeTruthy())
+    await act(async () => { fireEvent.doubleClick(screen.getByTestId('tab-1')) })
+    expect(h.calls).not.toContain('invoke:tabs_close')
+  })
+
+  it('native click, click, dblclick still closes the tab while the click activation IPC is pending', async () => {
+    let releaseActivate: (() => void) | undefined
+    let activateCalls = 0
+    h.listenHandler = async () => () => {}
+    h.invokeHandler = (cmd: string) => {
+      if (cmd === 'browser_snapshot') return Promise.resolve(twoTabs())
+      if (cmd === 'tabs_activate') {
+        activateCalls += 1
+        if (activateCalls === 1) return new Promise<void>((res) => { releaseActivate = res })
+        return Promise.resolve()
+      }
+      return Promise.resolve(undefined)
+    }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('tab-1')).toBeTruthy())
+    const el = screen.getByTestId('tab-1')
+    // A Windows double-click arrives as two complete clicks followed by dblclick. The first click's
+    // activation IPC is still pending when the trailing dblclick is dispatched.
+    await act(async () => { fireEvent.click(el); await Promise.resolve() })
+    expect(h.calls).toContain('invoke:tabs_activate')
+    expect(releaseActivate).toBeTruthy()
+    await act(async () => { fireEvent.click(el); await Promise.resolve() })
+    await act(async () => { fireEvent.doubleClick(el); await Promise.resolve() })
+    expect(h.calls).not.toContain('invoke:tabs_close')
+    await act(async () => { releaseActivate!(); for (let i = 0; i < 6; i++) await Promise.resolve() })
+    await waitFor(() => expect(h.all.some((c) => c.cmd === 'tabs_close' && c.args?.id === 1)).toBe(true))
+    expect(h.all.filter((c) => c.cmd === 'tabs_close')).toEqual([{ cmd: 'tabs_close', args: { id: 1 } }])
+  })
+})

@@ -89,7 +89,6 @@ export default function App() {
   const [snap, setSnap] = useState<BrowserSnapshot | null>(null)
   const [draft, setDraft] = useState('')
   const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
   const [bm, setBm] = useState<any[]>([])
   const [ctx, setCtx] = useState<{ x: number; y: number; kind: string; tabId?: number } | null>(null)
   const [ctxItems, setCtxItems] = useState<string[]>([])
@@ -149,11 +148,14 @@ export default function App() {
   useEffect(() => { if (!snap) return; void setContentHidden(introOpen).catch((e) => console.error(e)) }, [introOpen])
 
 
+  // Every shell command runs in order and none is dropped while another IPC is still in flight.
+  // A native double-click arrives as click, click, dblclick back-to-back; the trailing close must still run
+  // after the activation requests queued by its two clicks instead of being swallowed by a busy flag.
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve())
   const run = async (f: () => Promise<unknown>) => {
-    if (busy) return
-    setBusy(true)
-    try { await f(); setErr('') } catch (e) { setErr(String(e)); console.error(e) }
-    finally { setBusy(false) }
+    const next = queueRef.current.then(f)
+    queueRef.current = next.catch(() => undefined)
+    try { await next; setErr('') } catch (e) { setErr(String(e)); console.error(e) }
   }
   const openPage = (page: string) => run(() => openInternal(page))
   const commit = async (text: string) => { if (!text.trim()) return; await run(() => omniboxCommit(text)); editing.current = false }
@@ -202,6 +204,8 @@ export default function App() {
               className={'eh-tab' + (t.id === snap?.active ? ' eh-tab-active' : '') + (t.pinned ? ' eh-tab-pinned' : '')}
               title={t.url || t.title}
               onClick={() => void run(() => tabsActivate(t.id))}
+              onDoubleClick={(e) => { if (settings.tab_close_double_click !== false && !(e.target as HTMLElement).closest('.eh-tab-close')) void run(() => tabsClose(t.id)) }}
+              onAuxClick={(e) => { if (e.button === 1 && settings.tab_close_middle_click !== false) void run(() => tabsClose(t.id)) }}
               onContextMenu={(e) => openCtx(e, 'tab', t.id)}
               draggable
               onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(t.id)) }}
