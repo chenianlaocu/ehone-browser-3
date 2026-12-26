@@ -110,6 +110,12 @@ pub fn parse_engine_override(text: &str) -> Option<(String, String)> {
 /// This is a slight correction over the legacy ensure_url for localhost:port
 /// (see module docs); the guide §10.1 acceptance cases are asserted in tests.
 pub fn resolve(text: &str, default_engine_key: &str) -> String {
+    resolve_with_template(text, default_engine_key, None)
+}
+
+/// Same as resolve(), but `custom_template` (settings `search_template_custom`) overrides the
+/// default engine's template when non-empty. `{}` marks the quoted query placeholder.
+pub fn resolve_with_template(text: &str, default_engine_key: &str, custom_template: Option<&str>) -> String {
     let raw = text.trim();
     if raw.is_empty() {
         return String::new();
@@ -123,7 +129,8 @@ pub fn resolve(text: &str, default_engine_key: &str) -> String {
     if !raw.contains(' ') && (raw.starts_with("localhost") || raw.starts_with("127.")) {
         return format!("http://{}", raw);
     }
-    ensure_url(raw, search::search_template(default_engine_key))
+    let tmpl = custom_template.map(str::trim).filter(|s| !s.is_empty()).unwrap_or_else(|| search::search_template(default_engine_key));
+    ensure_url(raw, tmpl)
 }
 
 #[cfg(test)]
@@ -193,5 +200,13 @@ mod tests {
         assert_eq!(resolve("example.com", "bing"), "https://example.com");
         assert_eq!(resolve("www.example.com/a b", "bing"), "https://www.bing.com/search?q=www.example.com%2Fa+b");
         assert_eq!(resolve("example.com/path", "bing"), "https://example.com/path");
+    }
+
+    #[test]
+    fn custom_search_template_and_reset_semantics() {
+        assert_eq!(resolve_with_template("hello world", "bing", Some("https://search.test/?q={}")), "https://search.test/?q=hello+world");
+        assert_eq!(resolve_with_template("example.com", "bing", Some("https://search.test/?q={}")), "https://example.com");
+        assert_eq!(resolve_with_template("hello world", "bing", Some("")), "https://www.bing.com/search?q=hello+world");
+        assert_eq!(resolve_with_template("hello world", "bing", None), "https://www.bing.com/search?q=hello+world");
     }
 }

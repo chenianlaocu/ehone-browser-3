@@ -769,7 +769,8 @@ impl AppState {
     pub fn omnibox_commit(&mut self, text: &str) -> Result<(), String> {
         if let Some(page) = parse_internal_input(text) { self.open_internal(&page, false)?; return Ok(()); }
         let engine_key = self.settings.get("search_engine").and_then(|v| v.as_str()).unwrap_or("bing");
-        let url = ehone_core::url_input::resolve(text, engine_key);
+        let custom = self.settings.get("search_template_custom").and_then(|v| v.as_str());
+        let url = ehone_core::url_input::resolve_with_template(text, engine_key, custom);
         if url.is_empty() { return Ok(()); }
         let id = self.active.ok_or_else(|| "no active tab".to_string())?;
         let i = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;

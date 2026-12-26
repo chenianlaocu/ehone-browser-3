@@ -215,3 +215,5 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - **仍未做 / 不冒充**：文档 P1 的下载管理器（只有静态 download 行展示，无 pause/resume/cancel）、标签组、页面右键自定义菜单（仍 WebView2 原生）、打印/PDF；P2 全部（多配置文件、扩展、密码、同步、翻译、侧栏等）仅为评估项未开始。所有新 UI/IPC/WebView2 权限行为继续待真实窗口复测（本轮未跑）。
 
 - 第三小补：标签右键菜单新增「关闭其他标签页」（state close_other_tabs 保 pinned 不关；command tabs_close_others + IPC tabsCloseOthers + App 菜单项）。静态验证仍 53 passed / cargo same；未真实窗口测。
+
+- P1.1 地址栏与搜索：settings 新增 `search_template_custom`；`url_input::resolve_with_template` 支持自定义 `{q}` 模板并保留 URL 识别；设置页 `set-search-template` 输入 + `search-template-reset` 清空恢复内置；新增 Rust 单测。`npm run verify` 53 passed；ehone-core 35 passed。

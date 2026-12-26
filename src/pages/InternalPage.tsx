@@ -101,6 +101,8 @@ export function InternalPage({ page }: { page: string }) {
       <div className="eh-card"><h2>基础</h2>
         <label className="eh-form-row"><span className="lbl">主页</span><input className="eh-input" data-testid="set-homepage" defaultValue={st.homepage ?? ''} onBlur={(e) => void save({ homepage: e.target.value })} /></label>
         <label className="eh-form-row"><span className="lbl">搜索引擎</span><select data-testid="set-search-engine" value={String(st.search_engine ?? 'bing')} onChange={(e) => void save({ search_engine: e.target.value })}>{engs.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label className="eh-form-row"><span className="lbl">搜索模板</span><input className="eh-input" data-testid="set-search-template" defaultValue={st.search_template_custom ?? ''} placeholder="留空使用内置；例如 https://example.com/?q={}" onBlur={(e) => void save({ search_template_custom: e.target.value })} /></label>
+        <div className="eh-form-row"><span className="lbl">恢复默认</span><button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="search-template-reset" onClick={() => void save({ search_template_custom: '' })}>清空自定义模板</button></div>
         <label className="eh-form-row"><span className="lbl">默认缩放</span><input className="eh-input" data-testid="set-default-zoom" type="number" step="0.05" defaultValue={st.default_zoom ?? 1.05} onBlur={(e) => void save({ default_zoom: Number(e.target.value) })} /></label>
         <div className="eh-form-row"><span className="lbl">站点权限</span><button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="open-permissions-page" onClick={() => void openInternal('permissions')}>打开站点权限中心</button></div>
       </div>
