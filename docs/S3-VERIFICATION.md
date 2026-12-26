@@ -96,3 +96,17 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
   - 双击关闭标签（最终构建）：原生事件日志 `pointerdown/mousedown/pointerup/mouseup/click btn0 det1` → 第二组 `… click btn0 det2` → `dblclick btn0 det2`；`sessions` 从两个标签变为 `[(1,0,'ehone://settings',1)]`，截图只剩活动的“设置”标签。
   - 回归：`cargo test --workspace` → ehone-core 30 passed、ehone-store lib 4 passed、legacy_import 6 passed、ehone-browser-3 1 passed，全 OK；`tests/s3/run-s3-autotest.ps1` → `driver: S3 ALL PASS required AC=true elapsed=4330ms`，EXIT=0；`tests/s1/run-s1-autotest.ps1` → `ALL PASS required AC=true elapsed=14798ms`，EXIT=0；`tests/s2/run-s2-autotest.ps1` → phase 1 PASS / phase 2 PASS / ALL PASS，EXIT=0。
 - 已知边界：DevTools 控制台存在既有 CSP 对 `http://ipc.localhost/...` 的 fetch 拦截提示，Tauri 自动 fallback 到 postMessage，IPC 实测正常；本轮未改 CSP，它与用户在壳页面遇到的“卡住”无因果关系。
+
+## 2026-12-26 追加修复 5：收回“全局禁用中键自动滚动”，内置页恢复原生中键滚动
+
+- 用户反馈（在 09c141c 之后）：普通网页正常，但所有内置页面都无法使用中键滚动。
+- 原因：追加修复 4 的 `installMiddleClickGuard` 对主 WebView 所有 `button === 1` 的 mousedown 一律 `preventDefault()`，连真正可滚动的内部页 `.eh-content`（设置/历史/收藏/下载/版本/pages 共用同一滚动容器）的 Blink 原生 MiddleClickAutoscroll 也一并取消，属于过度拦截。
+- 进一步真机定位（CDP 读取 `.eh-content.scrollTop`）：在主 WebView 允许 mousedown 默认行为后，Blink 原生中键自动滚动在内部页滚动容器上工作正常——设置页内容 1502px / 视口 682px；在内容区 [900,350] 中键后出现原生自动滚动指示，`mousedown btn1 defaultPrevented=false`；指针从锚点下移 120px 后 `scrollTop` 采样为 `34.4 → 172 → 310.4 → 448 → 591.2 → 728.8 → 819.2`（约 0.9s 到最大值）；按 Esc 后指示消失，再滚轮 200px（deltaY=-166.67）`scrollTop` 回到 `652.8`。原生功能本身可用，问题在拦截范围。
+- 修：`src/lib/middleClickGuard.ts` 新增 `shouldAllowNativeAutoscroll(target)`——仅当事件目标位于 `.eh-content` 内且该容器 `scrollHeight > clientHeight + 1` 时放行中键 mousedown，交给 WebView2 原生自动滚动；其余区域（标签条、工具栏、地址栏、无溢出的内部页等）继续 `preventDefault()`，避免壳 UI 被“没有可滚动对象”的自动滚动模式锁住。左右键、标签中键关闭所需的 auxclick、双击关闭、命令串行队列均不受影响。
+- 验证（最终 exe 2026-12-26 12:13:33，bundle `index-C_NkrZlQ.js`）：
+  - `npm run verify`：typecheck/lint OK；`middleClickGuard.test.ts` 6 passed + `app.test.tsx` 15 passed = **21 passed**。守卫单测覆盖：chrome（tabstrip/body）中键被取消；可滚动 `.eh-content` 内（含子节点与容器自身）中键放行；无溢出 `.eh-content` 内中键被取消；null/window 等非元素目标保守拒绝；左右键不阻止；卸载后不再守卫。
+  - `npm run build`：`dist/assets/index-C_NkrZlQ.js` 169.05 kB（170178 bytes）、`index-C2RyFhME.css` 12.32 kB；`cargo build -p ehone-browser-3` → Finished dev。
+  - 真机壳 UI：在标签条空白 [700,50]（`.eh-tabs`）CUA 中键 → 事件 `pointerdown btn1` → `mousedown btn1 … prevented=true` → `pointerup` → `mouseup` → `auxclick btn1`；截图无自动滚动指示、`scrollTop=0`，说明标签条/工具栏仍被守卫，且 auxclick（标签中键关闭）照常触发。
+  - 真机内置页（设置）：`.eh-content`（1502/682）内 [900,350] CUA 中键 → 事件 `mousedown btn1 … prevented=false`，截图出现 WebView2 原生自动滚动圆环指示；用 OS 指针将光标自锚点下移 120px，CDP 采样 `scrollTop`：`34.4 → 172 → 310.4 → 448 → 591.2 → 728.8 → 819.2`（0→约 0.9s 到达最大滚动 819.2），截图显示设置页确实从“基础”滚到下方“会话与隐私/快捷键/版本信息”。按 Esc 退出后原生指示消失，再滚轮 200px → `scrollTop=652.8`，页面正常上移；主进程 CPU 时间 156.25→171.88 ms，Responding=True。
+  - 说明：中键自动滚动模式激活期间 Blink 会占用滚轮，这是 Chromium 普通网页也一致的原生行为；单击左键或按 Esc 即退出该模式，滚轮立即恢复。内置页所有可滚动内容都位于同一个 `.eh-content` 容器，因此历史/收藏/下载/版本/pages 等内容溢出时走同一放行逻辑；无溢出的页面没有可滚动内容，中键不会把壳锁住。
+  - 回归：`cargo test --workspace` → ehone-core 30 passed、ehone-store lib 4 passed、legacy_import 6 passed、ehone-browser-3 1 passed，全 OK；`tests/s3/run-s3-autotest.ps1` → `driver: S3 ALL PASS required AC=true elapsed=3799ms`，EXIT=0；`tests/s1/run-s1-autotest.ps1` → `ALL PASS required AC=true elapsed=14791ms`，EXIT=0；`tests/s2/run-s2-autotest.ps1` → phase 2 PASS / ALL PASS，EXIT=0。
