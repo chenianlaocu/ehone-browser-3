@@ -132,3 +132,5 @@ body { font-size: var(--eh-font-size, 14px); }
 .eh-tab-group { font-size: 10px; padding: 0 5px; border-radius: var(--radius-pill); color: #fff; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .eh-tab-dup { font-size: 10px; color: var(--warning); border: 1px solid var(--warning); border-radius: var(--radius-pill); padding: 0 4px; }
 .eh-webctx { min-width: 220px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; } .eh-webctx-kind { padding: 4px 8px; color: var(--text-faint); font-size: 11px; }
 .eh-bookmarkbar { position: relative; } .eh-bm-overflow { position: absolute; top: 30px; right: 0; z-index: 1200; max-height: 320px; overflow: auto; min-width: 240px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; padding: 4px; }
+
+.eh-bookmarkbar { overflow: visible; z-index: 40; }

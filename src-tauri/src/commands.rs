@@ -307,7 +307,7 @@ pub fn suggestion_dismiss(url: String) -> Result<usize, String> {
 
 
 #[tauri::command]
-pub fn bookmark_import_items(items: Vec<serde_json::Value>) -> Result<usize, String> {
+pub fn bookmark_import_items(items: Vec<serde_json::Value>) -> Result<serde_json::Value, String> {
     state::with_state(|s| s.import_bookmarks(&items)).unwrap_or_else(|| Err("state not initialised".into()))
 }
 

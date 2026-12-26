@@ -48,13 +48,13 @@ pub enum TabEvent {
     LoadingStarted,
     LoadingCompleted(bool),
     HistoryChanged { can_go_back: bool, can_go_forward: bool },
-    NewWindowRequested(String),
+    NewWindowRequested(String, bool),
     FindResult { active: i32, total: i32 },
     ContextMenu(ContextInfo),
     Accelerator { vk: u32, ctrl: bool, alt: bool, shift: bool },
     PermissionRequested { origin: String, feature: String, decision: String },
-    DownloadStarted { id: String, url: String, path: String, state: String, received: i64, total: i64 },
-    DownloadUpdate { id: String, state: String, received: i64, total: i64, path: String },
+    DownloadStarted { id: String, url: String, path: String, state: String, received: i64, total: i64, private_: bool },
+    DownloadUpdate { id: String, state: String, received: i64, total: i64, path: String, private_: bool },
 }
 
 /// Return true when the event was handled by the shell (used to mark accelerator keys handled).
@@ -595,7 +595,7 @@ impl Engine {
                             let url = unsafe { pwstr_to_string(p) };
                             let _ = unsafe { a.SetHandled(true) };
                             let _unused_new_window = unsafe { a.NewWindow() };
-                            (sink_newwin.borrow_mut())(id, TabEvent::NewWindowRequested(url));
+                            (sink_newwin.borrow_mut())(id, TabEvent::NewWindowRequested(url, private_));
                         }
                         Ok(())
                     })),
@@ -629,18 +629,18 @@ impl Engine {
                         let mut t1 = 0i64;
                         let _ = unsafe { op.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |_s, _a| {
                             let (state, received, total, _url, path) = read_download(&op_for_br);
-                            (sink_br.borrow_mut())(id, TabEvent::DownloadUpdate { id: id_br.clone(), state, received, total, path });
+                            (sink_br.borrow_mut())(id, TabEvent::DownloadUpdate { id: id_br.clone(), state, received, total, path, private_ });
                             Ok(())
                         })), &mut t1) };
                         let op_for_st = op.clone(); let sink_st = sink_dl.clone(); let id_st = did.clone();
                         let mut t2 = 0i64;
                         let _ = unsafe { op.add_StateChanged(&StateChangedEventHandler::create(Box::new(move |_s, _a| {
                             let (state, received, total, _url, path) = read_download(&op_for_st);
-                            (sink_st.borrow_mut())(id, TabEvent::DownloadUpdate { id: id_st.clone(), state, received, total, path });
+                            (sink_st.borrow_mut())(id, TabEvent::DownloadUpdate { id: id_st.clone(), state, received, total, path, private_ });
                             Ok(())
                         })), &mut t2) };
                         dl_map.borrow_mut().insert(did.clone(), op);
-                        (sink_dl.borrow_mut())(id, TabEvent::DownloadStarted { id: did, url, path, state, received, total });
+                        (sink_dl.borrow_mut())(id, TabEvent::DownloadStarted { id: did, url, path, state, received, total, private_ });
                     }
                 }
                 Ok(())

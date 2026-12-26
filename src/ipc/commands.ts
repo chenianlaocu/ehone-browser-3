@@ -68,7 +68,7 @@ export const ackCrashRecovery = () => invoke<boolean>('ack_crash_recovery')
 
 export const suggestionDismiss = (url: string) => invoke<number>('suggestion_dismiss', { url })
 
-export const bookmarkImportItems = (items: any[]) => invoke<number>('bookmark_import_items', { items })
+export const bookmarkImportItems = (items: any[]) => invoke<any>('bookmark_import_items', { items })
 
 export const tabsCloseOthers = (id: number) => invoke<number>('tabs_close_others', { id })
 

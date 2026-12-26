@@ -442,7 +442,11 @@ impl AppState {
     }
 
     fn apply_event(&mut self, id: u64, ev: TabEvent) {
-        if let TabEvent::NewWindowRequested(url) = ev { let _ = self.create_tab(Some(url), false); return; }
+        if let TabEvent::NewWindowRequested(url, private_) = ev {
+            if private_ { if self.create_private_tab(false).is_ok() { let _ = self.omnibox_commit(&url); } }
+            else { let _ = self.create_tab(Some(url), false); }
+            return;
+        }
         let Some(i) = self.index_of(id) else { return };
         match ev {
             TabEvent::TitleChanged(s) => { if !s.is_empty() { self.tabs[i].title = s; } }
@@ -461,7 +465,7 @@ impl AppState {
                 }
             }
             TabEvent::HistoryChanged { can_go_back, can_go_forward } => { self.tabs[i].can_go_back = can_go_back; self.tabs[i].can_go_forward = can_go_forward; }
-            TabEvent::NewWindowRequested(_) => {}
+            TabEvent::NewWindowRequested(_, _) => {}
             TabEvent::FindResult { active, total } => {
                 self.last_find = Some((id, active, total));
                 emit_event("find://result", json!({"tabId": id, "active": active, "total": total}));
@@ -474,13 +478,15 @@ impl AppState {
             TabEvent::PermissionRequested { origin, feature, decision } => {
                 emit_event("permission://requested", json!({"tabId": id, "origin": origin, "feature": feature, "decision": decision}));
             }
-            TabEvent::DownloadStarted { id: did, url, path, state, received, total } => {
+            TabEvent::DownloadStarted { id: did, url, path, state, received, total, private_ } => {
+                if private_ { return; }
                 let title = url.rsplit('/').next().and_then(|s| s.split('?').next()).filter(|s| !s.is_empty()).unwrap_or("下载").to_string();
                 let row = DownloadRow { id: did, title, url, path, managed_root: String::new(), timestamp: now_unix(), received, total, state: state.clone(), completed_at: if state == "completed" { Some(now_unix()) } else { None }, error: None };
                 let _ = self.store.download_add(&row);
                 emit_event("downloads://changed", json!({}));
             }
-            TabEvent::DownloadUpdate { id: did, state, received, total, path } => {
+            TabEvent::DownloadUpdate { id: did, state, received, total, path, private_ } => {
+                if private_ { return; }
                 let row = DownloadRow { id: did, title: String::new(), url: String::new(), path, managed_root: String::new(), timestamp: 0, received, total, state: state.clone(), completed_at: if state == "completed" { Some(now_unix()) } else { None }, error: None };
                 let _ = self.store.download_add(&row);
                 emit_event("downloads://changed", json!({}));
@@ -728,12 +734,16 @@ impl AppState {
         if history { cleared_history = self.store.history_clear().map_err(|e| e.to_string())?; }
         if downloads { cleared_downloads = self.store.downloads_clear().map_err(|e| e.to_string())?; }
         let mut profile_cleared = false;
+        let mut profile_error: Option<String> = None;
         if cache || cookies {
-            profile_cleared = self.engine.clear_browsing_data(cache, cookies)?;
+            match self.engine.clear_browsing_data(cache, cookies) {
+                Ok(v) => profile_cleared = v,
+                Err(e) => profile_error = Some(e),
+            }
         }
         if history || downloads { self.refresh_autocomplete(); }
         emit_event("data://cleared", json!({"history": history, "downloads": downloads, "cache": cache, "cookies": cookies}));
-        Ok(json!({"history": cleared_history, "downloads": cleared_downloads, "profile": profile_cleared, "categories": {"cache": cache, "cookies": cookies}}))
+        Ok(json!({"history": cleared_history, "downloads": cleared_downloads, "profile": profile_cleared, "partial": profile_error.is_some(), "error": profile_error, "categories": {"cache": cache, "cookies": cookies}}))
     }
 
     pub fn open_devtools(&mut self) -> Result<(), String> {
@@ -879,18 +889,23 @@ impl AppState {
         Ok(n)
     }
 
-    pub fn import_bookmarks(&mut self, items: &[Value]) -> Result<usize, String> {
-        let mut n = 0usize;
+    pub fn import_bookmarks(&mut self, items: &[Value]) -> Result<Value, String> {
+        if items.len() > 5000 { return Err("书签导入超过 5000 条上限".into()); }
+        let existing: std::collections::HashSet<String> = self.store.bookmarks_list().unwrap_or_default().into_iter().map(|b| b.url.to_ascii_lowercase()).collect();
+        let mut imported = 0usize; let mut skipped = 0usize; let mut invalid = 0usize;
         for it in items {
             let url = it.get("url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            if url.is_empty() { continue; }
+            if url.is_empty() { invalid += 1; continue; }
+            let low = url.to_ascii_lowercase();
+            if !(low.starts_with("http://") || low.starts_with("https://")) { invalid += 1; continue; }
+            if existing.contains(&low) { skipped += 1; continue; }
             let title = it.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let folder = it.get("folder").and_then(|v| v.as_str()).unwrap_or("").to_string();
             self.store.bookmark_add(&title, &url, &folder, now_unix()).map_err(|e| e.to_string())?;
-            n += 1;
+            imported += 1;
         }
-        if n > 0 { self.refresh_autocomplete(); emit_event("bookmarks://changed", json!({"imported": n})); }
-        Ok(n)
+        if imported > 0 { self.refresh_autocomplete(); emit_event("bookmarks://changed", json!({"imported": imported})); }
+        Ok(json!({"imported": imported, "skipped": skipped, "invalid": invalid}))
     }
 
     pub fn dismiss_suggestion(&mut self, url: &str) -> Result<usize, String> {
@@ -916,6 +931,12 @@ impl AppState {
         let mut obj = self.settings.as_object().cloned().unwrap_or_default();
         if let Some(p) = patch.as_object() { for (k, v) in p { obj.insert(k.clone(), v.clone()); } }
         let newv = ehone_core::settings::normalize(&Value::Object(obj));
+        if let Some(t) = newv.get("search_template_custom").and_then(|v| v.as_str()) {
+            let t = t.trim();
+            if !t.is_empty() && (!(t.starts_with("http://") || t.starts_with("https://")) || !t.contains("{}")) {
+                return Err("搜索模板必须是 http(s) 且包含 {}".into());
+            }
+        }
         if let Some(o) = newv.as_object() {
             if let Err(e) = self.store.settings_replace_all(o) { return Err(format!("settings write failed: {e}")); }
         }

@@ -11,20 +11,31 @@ export function bookmarkToNetscapeHtml(items: BookmarkLike[]): string {
   }
   return `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Ehone Bookmarks</TITLE>\n<H1>Ehone Bookmarks</H1>\n<DL><p>\n${rows.join('\n')}\n</DL><p>\n`
 }
+function decodeHtml(s: string): string {
+  return s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+}
+export function isSafeBookmarkUrl(raw: string): boolean {
+  try { const u = new URL(raw); return u.protocol === 'http:' || u.protocol === 'https:' } catch { return false }
+}
 export function parseNetscapeBookmarks(html: string): BookmarkLike[] {
-  try {
-    const doc = new DOMParser().parseFromString(html, 'text/html')
-    const out: BookmarkLike[] = []
-    let folder = ''
-    for (const el of Array.from(doc.querySelectorAll('h3, a[href]'))) {
-      if (el.tagName.toLowerCase() === 'h3') { folder = (el.textContent || '').trim(); continue }
-      const a = el as HTMLAnchorElement
-      const url = a.getAttribute('href') || ''
-      if (!url) continue
-      out.push({ title: (a.textContent || url).trim(), url, folder })
+  const out: BookmarkLike[] = []
+  const re = /<dl[^>]*>|<\/dl>|<h3[^>]*>([\s\S]*?)<\/h3>|<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi
+  const stack: string[] = []
+  let pending = ''
+  let m: RegExpExecArray | null
+  while ((m = re.exec(html)) !== null) {
+    const tok = m[0].toLowerCase()
+    if (tok.startsWith('<dl')) stack.push(pending)
+    else if (tok.startsWith('</dl')) stack.pop()
+    else if (tok.startsWith('<h3')) pending = decodeHtml((m[1] || '').replace(/<[^>]+>/g, '')).trim()
+    else {
+      const href = decodeHtml(m[2] ?? m[3] ?? m[4] ?? '').trim()
+      const title = decodeHtml((m[5] || '').replace(/<[^>]+>/g, '')).trim()
+      if (isSafeBookmarkUrl(href)) out.push({ title: title || href, url: href, folder: stack.filter(Boolean).join('/') })
+      pending = ''
     }
-    return out
-  } catch { return [] }
+  }
+  return out
 }
 export function downloadBookmarkFile(items: BookmarkLike[], filename = 'ehone-bookmarks.html') {
   const blob = new Blob([bookmarkToNetscapeHtml(items)], { type: 'text/html;charset=utf-8' })

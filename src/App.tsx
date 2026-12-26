@@ -141,7 +141,7 @@ export default function App() {
   const introOpen = !!snap && settings.intro_completed === false
   const shortcuts = useMemo(() => normalizeShortcuts(shortcutMap), [shortcutMap])
   const shortcutSig = JSON.stringify(settings.shortcuts ?? {})
-  const overlayHidesContent = introOpen || tabSearchOpen || clearDataOpen || !!bookmarkEdit || siteInfoOpen || acOpen || !!webCtx
+  const overlayHidesContent = introOpen || tabSearchOpen || clearDataOpen || !!bookmarkEdit || siteInfoOpen || acOpen || !!webCtx || bmOverflow
   const baseContentTop = showBookmarkBar ? 118 : 88
   const contentTop = baseContentTop + (findOpen ? 44 : 0)
   const currentFind = findResult.tabId === activeId ? findResult : { tabId: activeId ?? 0, active: -1, total: 0 }
@@ -258,7 +258,7 @@ export default function App() {
       if (p.tabId === activeIdRef.current) setFindResult({ tabId: p.tabId, active: Number(p.active ?? -1), total: Number(p.total ?? 0) })
     })
     void add('browser://accelerator', (ev) => { const a = ev?.payload?.action; if (typeof a === 'string') actionRef.current(a) })
-    void add('browser://context', (ev) => { const p = ev?.payload ?? {}; if (p.tabId === activeIdRef.current) setWebCtx(p) })
+    void add('browser://context', (ev) => { const p = ev?.payload ?? {}; if (p.tabId === activeIdRef.current && p.kind !== 'edit') setWebCtx(p) })
     return () => { alive = false; for (const un of unlisteners) { try { un() } catch { /* ignore */ } } }
   }, [])
 
@@ -272,12 +272,12 @@ export default function App() {
   }
   const openPage = (page: string) => run(() => openInternal(page))
   const commit = async (text: string) => { if (!text.trim()) return; setAcOpen(false); setAcIndex(-1); await run(() => omniboxCommit(text)); editing.current = false }
-  const chooseAc = (item: any) => { setAcOpen(false); setAcIndex(-1); void commit(String(item.url || item.title || '')) }
+  const chooseAc = (item: any) => { setAcOpen(false); setAcIndex(-1); if (item.kind === 'engine_hint' && item.hint) { setDraft(String(item.hint)); omniboxRef.current?.focus(); return } void commit(String(item.url || item.title || '')) }
   const removeAc = (e: React.MouseEvent, item: any) => {
     e.preventDefault(); e.stopPropagation()
     const key = String(item.url || item.key || '')
     setDismissedAc((prev) => new Set(prev).add(key))
-    if (item.url) void run(() => suggestionDismiss(String(item.url)))
+    if (item.url && item.kind !== 'bookmark') void run(() => suggestionDismiss(String(item.url)))
   }
 
   const openFind = () => setFindOpen(true)
@@ -385,6 +385,14 @@ export default function App() {
     return () => { cancelled = true; if (late !== undefined) window.clearTimeout(late) }
   }, [findOpen])
 
+
+  useEffect(() => {
+    if (!bmOverflow) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setBmOverflow(false) }
+    const onDown = (e: PointerEvent) => { if (!(e.target as HTMLElement | null)?.closest('.eh-bookmarkbar')) setBmOverflow(false) }
+    window.addEventListener('keydown', onKey); window.addEventListener('pointerdown', onDown, true)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', onDown, true) }
+  }, [bmOverflow])
   useEffect(() => { void setFindbarVisible(findOpen).catch(() => {}) }, [findOpen])
 
   useEffect(() => {
@@ -512,8 +520,9 @@ export default function App() {
     else if (act === 'save_pdf') void run(async () => { const p = await savePdf(); setNotice('已保存 PDF：' + p) })
   }
   const webCtxItems = webCtx ? (webCtx.kind === 'link'
-    ? [['open_new', '在新标签页中打开'], ['copy_link', '复制链接地址'], ...(webCtx.selection ? [['search_text', '搜索选中文字']] : [])]
+    ? [['open_new', '在新标签页中打开'], ['copy_link', '复制链接地址'], ...(webCtx.selection ? [['copy_text', '复制所选文字'], ['search_text', '搜索选中文字']] : [])]
     : webCtx.kind === 'image' ? [['copy_image', '复制图片地址'], ['open_image', '在新标签页中打开图片']]
+    : (webCtx.kind === 'audio' || webCtx.kind === 'video') ? [['copy_image', '复制媒体地址'], ['open_image', '在新标签页中打开媒体']]
     : webCtx.kind === 'selection' ? [['copy_text', '复制文字'], ['search_text', '搜索选中文字']]
     : [['back', '后退'], ['forward', '前进'], ['reload', '重新加载'], ['print', '打印…'], ['save_pdf', '保存为 PDF']]) : []
   const tabQuery = tabSearchText.trim().toLowerCase()
