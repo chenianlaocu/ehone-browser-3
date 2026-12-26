@@ -4,7 +4,7 @@ import type { BrowserSnapshot } from './ipc/types'
 import {
   browserSnapshot, navBack, navForward, navHome, navReload, navStop, omniboxCommit, omniboxQuery, suggestionDismiss,
   tabsActivate, tabsClose, tabsCreate, tabsCreatePrivate, openInternal,
-  tabsSetPinned, tabsToggleMute, tabsDuplicate, tabsReopenClosed, tabsReorder,
+  tabsSetPinned, tabsToggleMute, tabsDuplicate, tabsReopenClosed, tabsReorder, tabsCloseOthers,
   zoomStep, zoomReset, bookmarkBarItems, bookmarkToggleCurrent, bookmarkDelete, bookmarkUpdate,
   shortcutsEffective, windowToggleFullscreen, settingsSetPatch, setContentHidden, introApply, searchEngines,
   findStart, findNext, findPrev, findStop, setFindbarVisible, clearBrowsingData, openDevtools,
@@ -424,7 +424,7 @@ export default function App() {
     e.preventDefault()
     const items: CtxItem[] = [
       { id: 'pin', label: '固定/取消固定' }, { id: 'mute', label: '静音/取消静音' },
-      { id: 'duplicate', label: '复制标签页' }, { id: 'reopen', label: '重新打开已关闭标签页' },
+      { id: 'duplicate', label: '复制标签页' }, { id: 'close_others', label: '关闭其他标签页' }, { id: 'reopen', label: '重新打开已关闭标签页' },
     ]
     setCtx({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - 220)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 180)), kind: 'tab', tabId, items })
   }
@@ -443,6 +443,7 @@ export default function App() {
       if (it.id === 'pin') void run(() => tabsSetPinned(c.tabId!, !(tabs.find((t) => t.id === c.tabId)?.pinned ?? false)))
       else if (it.id === 'mute') void run(() => tabsToggleMute(c.tabId!))
       else if (it.id === 'duplicate') void run(() => tabsDuplicate(c.tabId!))
+      else if (it.id === 'close_others') void run(() => tabsCloseOthers(c.tabId!))
       else if (it.id === 'reopen') void run(() => tabsReopenClosed())
       return
     }

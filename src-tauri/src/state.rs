@@ -544,6 +544,15 @@ impl AppState {
         let _ = self.activate(id);
         Some(id)
     }
+    pub fn close_other_tabs(&mut self, keep: u64) -> Result<usize, String> {
+        if self.index_of(keep).is_none() { return Err(format!("tab {keep} not found")); }
+        let ids: Vec<u64> = self.tabs.iter().filter(|t| t.id != keep && !t.pinned).map(|t| t.id).collect();
+        let mut n = 0usize;
+        for id in ids { if self.close_tab(id).is_ok() { n += 1; } }
+        self.activate(keep)?;
+        Ok(n)
+    }
+
     pub fn reorder_tab(&mut self, id: u64, to_index: usize) -> Result<(), String> {
         let from = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
         let to = to_index.min(self.tabs.len().saturating_sub(1));

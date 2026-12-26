@@ -76,6 +76,7 @@ fn main() {
             commands::ack_crash_recovery,
             commands::suggestion_dismiss,
             commands::bookmark_import_items,
+            commands::tabs_close_others,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");

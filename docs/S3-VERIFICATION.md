@@ -213,3 +213,5 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - **书签文件夹 / 导入导出**：InternalPage 收藏页新增文件夹过滤 `bookmark-folder-filter`、每条的 folder 显示、编辑 modal 的 folder 字段（App书签 modal 也补 folder）、`bookmark-export-html` 走 Netscape Bookmark HTML（`src/lib/bookmarkHtml.ts::bookmarkToNetscapeHtml`，Blob 下载）、`bookmark-import-file` 用 `DOMParser` 解析 Chrome 格式 HTML 后 `bookmark_import_items` 批量 `bookmark_add`（新 command/state `import_bookmarks`）。`bookmarkHtml.test.ts` 2 条 roundtrip/Chrome 格式通过。
 - **静态验证**：`npm run verify` → **6 files, 53 passed**；`cargo test --workspace` → bin 1、ehone-core 34、ehone-engine 2、ehone-store 6、legacy_import 6 全过；`npm run build` → `dist/assets/index-DmFQsz3E.js 196.30kB` / `index-Bx_EC6sm.css 18.28kB`；`cargo build -p ehone-browser-3` → Finished dev。
 - **仍未做 / 不冒充**：文档 P1 的下载管理器（只有静态 download 行展示，无 pause/resume/cancel）、标签组、页面右键自定义菜单（仍 WebView2 原生）、打印/PDF；P2 全部（多配置文件、扩展、密码、同步、翻译、侧栏等）仅为评估项未开始。所有新 UI/IPC/WebView2 权限行为继续待真实窗口复测（本轮未跑）。
+
+- 第三小补：标签右键菜单新增「关闭其他标签页」（state close_other_tabs 保 pinned 不关；command tabs_close_others + IPC tabsCloseOthers + App 菜单项）。静态验证仍 53 passed / cargo same；未真实窗口测。

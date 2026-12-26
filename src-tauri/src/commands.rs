@@ -310,3 +310,9 @@ pub fn suggestion_dismiss(url: String) -> Result<usize, String> {
 pub fn bookmark_import_items(items: Vec<serde_json::Value>) -> Result<usize, String> {
     state::with_state(|s| s.import_bookmarks(&items)).unwrap_or_else(|| Err("state not initialised".into()))
 }
+
+
+#[tauri::command]
+pub fn tabs_close_others(id: u64) -> Result<usize, String> {
+    state::with_state(|s| s.close_other_tabs(id)).unwrap_or_else(|| Err("state not initialised".into()))
+}
