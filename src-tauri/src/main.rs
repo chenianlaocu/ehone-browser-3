@@ -78,6 +78,9 @@ fn main() {
             commands::bookmark_import_items,
             commands::tabs_close_others,
             commands::download_action,
+            commands::tabs_set_group,
+            commands::tabs_clear_group,
+            commands::print_page,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");

@@ -809,6 +809,12 @@ impl Engine {
         unsafe { t.webview.OpenDevToolsWindow() }.map_err(e2s)
     }
 
+    pub fn print_page(&self, id: u64) -> Result<(), String> {
+        let t = self.tabs.get(&id).ok_or_else(|| format!("no tab {id}"))?;
+        let w16 = t.webview.cast::<ICoreWebView2_16>().map_err(|_| "当前 WebView2 Runtime 不支持打印 UI".to_string())?;
+        unsafe { w16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }.map_err(e2s)
+    }
+
     pub fn set_zoom(&self, id: u64, zoom: f64) -> Result<(), String> {
         let t = self.tabs.get(&id).ok_or_else(|| format!("no tab {id}"))?;
         unsafe { t.controller.SetZoomFactor(zoom) }.map_err(e2s)

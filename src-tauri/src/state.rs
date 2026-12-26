@@ -2,7 +2,7 @@
 //! Sync Tauri commands run on the main thread; all COM stays in ehone-engine.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -63,6 +63,9 @@ pub struct TabSnapshot {
     pub pinned: bool,
     pub muted: bool,
     pub zoom: f64,
+    pub group_name: Option<String>,
+    pub group_color: Option<String>,
+    pub duplicate: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -105,6 +108,7 @@ pub struct AppState {
     pub fullscreen: bool,
     pub intro_step: u32,
     crashed_last_run: bool,
+    tab_groups: HashMap<u64, (String, String)>,
     scale: f64,
     content_hidden: bool,
     findbar_visible: bool,
@@ -182,7 +186,7 @@ fn on_engine_event(id: u64, ev: TabEvent) -> bool {
     let should_persist = matches!(ev, TabEvent::UrlChanged(_) | TabEvent::LoadingCompleted(_));
     // Shell-owned menus (tab/bookmark) are React; web page context menus stay WebView2 native.
     // ContextMenuRequested only supplies target metadata, so never mark the native event handled.
-    let handled = !matches!(ev, TabEvent::ContextMenu(_));
+    let handled = match &ev { TabEvent::ContextMenu(c) => c.kind != "edit", _ => true };
     EVENTS.with(|q| q.borrow_mut().push_back((id, ev)));
     pump_events();
     if should_persist { STATE.with(|c| { if let Ok(g) = c.try_borrow() { if let Some(st) = g.as_ref() { st.persist_session(); } } }); }
@@ -325,7 +329,11 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     let active = active_id.or(Some(tabs[0].id));
     if let Some(a) = active { if let Some(i) = tabs.iter().position(|t| t.id == a) { if tabs[i].kind == TabKind::Web { engine.set_active(Some(a)); } else { engine.set_active(None); } } }
 
-    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, crashed_last_run, scale, content_hidden: false, findbar_visible: false, last_context: None, last_find: None };
+    let mut tab_groups: HashMap<u64, (String, String)> = HashMap::new();
+    for (idx, name, color) in store.tab_groups_list().unwrap_or_default() {
+        if let Some(t) = tabs.get(idx as usize) { tab_groups.insert(t.id, (name, color)); }
+    }
+    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, crashed_last_run, tab_groups, scale, content_hidden: false, findbar_visible: false, last_context: None, last_find: None };
     st.refresh_autocomplete();
     let _ = APP.set(app);
     STATE.with(|c| *c.borrow_mut() = Some(st));
@@ -384,6 +392,9 @@ impl AppState {
             page: t.page.clone(), url: t.url.clone(), title: t.title.clone(), loading: t.loading,
             can_go_back: t.can_go_back, can_go_forward: t.can_go_forward,
             private_: t.private_, favicon: None, pinned: t.pinned, muted: t.muted, zoom: t.zoom,
+            group_name: self.tab_groups.get(&t.id).map(|g| g.0.clone()),
+            group_color: self.tab_groups.get(&t.id).map(|g| g.1.clone()),
+            duplicate: !t.url.is_empty() && self.tabs.iter().filter(|x| x.url == t.url).count() > 1,
         }).collect();
         BrowserSnapshot { tabs, active: self.active, window_id: 1, runtime_version: self.runtime_version.clone(), settings: self.settings.clone(), theme: theme_from_settings(&self.settings), fullscreen: self.fullscreen, find_native: self.engine.find_native_supported(), crashed_last_run: self.crashed_last_run }
     }
@@ -423,6 +434,10 @@ impl AppState {
             sts.push(SessionTab { url, virtual_url: vu, active: self.active == Some(t.id), pinned: t.pinned, muted: t.muted, zoom: t.zoom });
         }
         let _ = self.store.session_save(1, &sts);
+        let groups: Vec<(i64, String, String)> = self.tabs.iter().enumerate()
+            .filter_map(|(i, t)| self.tab_groups.get(&t.id).map(|(n, c)| (i as i64, n.clone(), c.clone())))
+            .collect();
+        let _ = self.store.tab_groups_replace(&groups);
     }
 
     fn apply_event(&mut self, id: u64, ev: TabEvent) {
@@ -564,6 +579,21 @@ impl AppState {
         Ok(n)
     }
 
+    pub fn set_tab_group(&mut self, id: u64, name: &str, color: &str) -> Result<Value, String> {
+        if self.index_of(id).is_none() { return Err(format!("tab {id} not found")); }
+        let name = name.trim();
+        if name.is_empty() { return Err("标签组名称不能为空".into()); }
+        let color = if color.trim().is_empty() { "#1565c0" } else { color.trim() };
+        self.tab_groups.insert(id, (name.to_string(), color.to_string()));
+        self.persist_session();
+        Ok(json!({"tabId": id, "name": name, "color": color}))
+    }
+    pub fn clear_tab_group(&mut self, id: u64) -> Result<(), String> {
+        self.tab_groups.remove(&id);
+        self.persist_session();
+        Ok(())
+    }
+
     pub fn reorder_tab(&mut self, id: u64, to_index: usize) -> Result<(), String> {
         let from = self.index_of(id).ok_or_else(|| format!("tab {id} not found"))?;
         let to = to_index.min(self.tabs.len().saturating_sub(1));
@@ -694,6 +724,11 @@ impl AppState {
     pub fn open_devtools(&mut self) -> Result<(), String> {
         let id = self.active_web_id()?;
         self.engine.open_devtools(id)
+    }
+
+    pub fn print_page(&mut self) -> Result<(), String> {
+        let id = self.active_web_id()?;
+        self.engine.print_page(id)
     }
 
     pub fn clipboard_write(&self, text: &str) -> Result<(), String> {

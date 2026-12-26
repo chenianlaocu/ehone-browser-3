@@ -73,3 +73,8 @@ export const bookmarkImportItems = (items: any[]) => invoke<number>('bookmark_im
 export const tabsCloseOthers = (id: number) => invoke<number>('tabs_close_others', { id })
 
 export const downloadAction = (id: string, action: 'pause' | 'resume' | 'cancel') => invoke<any>('download_action', { id, action })
+
+export const tabsSetGroup = (id: number, name: string, color: string) => invoke<any>('tabs_set_group', { id, name, color })
+export const tabsClearGroup = (id: number) => invoke<void>('tabs_clear_group', { id })
+
+export const printPage = () => invoke<void>('print_page')

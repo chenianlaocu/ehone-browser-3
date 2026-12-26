@@ -4,11 +4,11 @@ import type { BrowserSnapshot } from './ipc/types'
 import {
   browserSnapshot, navBack, navForward, navHome, navReload, navStop, omniboxCommit, omniboxQuery, suggestionDismiss,
   tabsActivate, tabsClose, tabsCreate, tabsCreatePrivate, openInternal,
-  tabsSetPinned, tabsToggleMute, tabsDuplicate, tabsReopenClosed, tabsReorder, tabsCloseOthers,
+  tabsSetPinned, tabsToggleMute, tabsDuplicate, tabsReopenClosed, tabsReorder, tabsCloseOthers, tabsSetGroup, tabsClearGroup,
   zoomStep, zoomReset, bookmarkBarItems, bookmarkToggleCurrent, bookmarkDelete, bookmarkUpdate,
   shortcutsEffective, windowToggleFullscreen, settingsSetPatch, setContentHidden, introApply, searchEngines,
   findStart, findNext, findPrev, findStop, setFindbarVisible, clearBrowsingData, openDevtools,
-  clipboardWrite, themeResolved, focusShell, permissionList, permissionSet, permissionReset, ackCrashRecovery,
+  clipboardWrite, themeResolved, focusShell, permissionList, permissionSet, permissionReset, ackCrashRecovery, printPage,
 } from './ipc/commands'
 import { NewTabPage } from './pages/NewTab'
 import { InternalPage } from './pages/InternalPage'
@@ -105,6 +105,7 @@ export default function App() {
   const [bookmarkEdit, setBookmarkEdit] = useState<BookmarkItem | null>(null)
   const [siteInfoOpen, setSiteInfoOpen] = useState(false)
   const [sitePermissions, setSitePermissions] = useState<any[]>([])
+  const [webCtx, setWebCtx] = useState<any | null>(null)
   const [notice, setNotice] = useState('')
   const editing = useRef(false)
   const omniboxRef = useRef<HTMLInputElement | null>(null)
@@ -139,7 +140,7 @@ export default function App() {
   const introOpen = !!snap && settings.intro_completed === false
   const shortcuts = useMemo(() => normalizeShortcuts(shortcutMap), [shortcutMap])
   const shortcutSig = JSON.stringify(settings.shortcuts ?? {})
-  const overlayHidesContent = introOpen || tabSearchOpen || clearDataOpen || !!bookmarkEdit || siteInfoOpen || acOpen
+  const overlayHidesContent = introOpen || tabSearchOpen || clearDataOpen || !!bookmarkEdit || siteInfoOpen || acOpen || !!webCtx
   const baseContentTop = showBookmarkBar ? 118 : 88
   const contentTop = baseContentTop + (findOpen ? 44 : 0)
   const currentFind = findResult.tabId === activeId ? findResult : { tabId: activeId ?? 0, active: -1, total: 0 }
@@ -256,6 +257,7 @@ export default function App() {
       if (p.tabId === activeIdRef.current) setFindResult({ tabId: p.tabId, active: Number(p.active ?? -1), total: Number(p.total ?? 0) })
     })
     void add('browser://accelerator', (ev) => { const a = ev?.payload?.action; if (typeof a === 'string') actionRef.current(a) })
+    void add('browser://context', (ev) => { const p = ev?.payload ?? {}; if (p.tabId === activeIdRef.current) setWebCtx(p) })
     return () => { alive = false; for (const un of unlisteners) { try { un() } catch { /* ignore */ } } }
   }, [])
 
@@ -424,7 +426,7 @@ export default function App() {
     e.preventDefault()
     const items: CtxItem[] = [
       { id: 'pin', label: '固定/取消固定' }, { id: 'mute', label: '静音/取消静音' },
-      { id: 'duplicate', label: '复制标签页' }, { id: 'close_others', label: '关闭其他标签页' }, { id: 'reopen', label: '重新打开已关闭标签页' },
+      { id: 'duplicate', label: '复制标签页' }, { id: 'close_others', label: '关闭其他标签页' }, { id: 'group_add', label: '加入标签组…' }, { id: 'group_remove', label: '从标签组移出' }, { id: 'reopen', label: '重新打开已关闭标签页' },
     ]
     setCtx({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - 220)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 180)), kind: 'tab', tabId, items })
   }
@@ -444,6 +446,8 @@ export default function App() {
       else if (it.id === 'mute') void run(() => tabsToggleMute(c.tabId!))
       else if (it.id === 'duplicate') void run(() => tabsDuplicate(c.tabId!))
       else if (it.id === 'close_others') void run(() => tabsCloseOthers(c.tabId!))
+      else if (it.id === 'group_add') { const name = window.prompt('标签组名称', '标签组'); if (name) void run(() => tabsSetGroup(c.tabId!, name, '#1565c0')) }
+      else if (it.id === 'group_remove') void run(() => tabsClearGroup(c.tabId!))
       else if (it.id === 'reopen') void run(() => tabsReopenClosed())
       return
     }
@@ -492,6 +496,24 @@ export default function App() {
       setNotice('站点权限已重置')
     })
   }
+  const webCtxAction = (act: string) => {
+    const c = webCtx; setWebCtx(null); if (!c) return
+    if (act === 'open_new' && c.link) void run(() => tabsCreate(c.link, false))
+    else if (act === 'copy_link' && c.link) void run(() => clipboardWrite(c.link))
+    else if (act === 'copy_text' && c.selection) void run(() => clipboardWrite(c.selection))
+    else if (act === 'search_text' && c.selection) void run(() => tabsCreate('https://www.bing.com/search?q=' + encodeURIComponent(c.selection), false))
+    else if (act === 'copy_image' && (c.source || c.link)) void run(() => clipboardWrite(c.source || c.link))
+    else if (act === 'open_image' && (c.source || c.link)) void run(() => tabsCreate(c.source || c.link, false))
+    else if (act === 'back' && active) void run(() => navBack(active.id))
+    else if (act === 'forward' && active) void run(() => navForward(active.id))
+    else if (act === 'reload' && active) void run(() => navReload(active.id))
+    else if (act === 'print') void run(() => printPage())
+  }
+  const webCtxItems = webCtx ? (webCtx.kind === 'link'
+    ? [['open_new', '在新标签页中打开'], ['copy_link', '复制链接地址'], ...(webCtx.selection ? [['search_text', '搜索选中文字']] : [])]
+    : webCtx.kind === 'image' ? [['copy_image', '复制图片地址'], ['open_image', '在新标签页中打开图片']]
+    : webCtx.kind === 'selection' ? [['copy_text', '复制文字'], ['search_text', '搜索选中文字']]
+    : [['back', '后退'], ['forward', '前进'], ['reload', '重新加载'], ['print', '打印…']]) : []
   const tabQuery = tabSearchText.trim().toLowerCase()
   const filteredTabs = tabs.filter((t) => `${t.title} ${t.url} ${t.page ?? ''}`.toLowerCase().includes(tabQuery))
 
@@ -520,6 +542,8 @@ export default function App() {
               {t.pinned && <span className="eh-tab-pin" aria-label="已固定">★</span>}
               {t.muted && <span className="eh-tab-muted" aria-label="已静音">♪×</span>}
               {t.private && <span className="eh-tab-private-mark" title="私密标签页">私</span>}
+              {t.groupName && <span className="eh-tab-group" style={{ background: t.groupColor || undefined }}>{t.groupName}</span>}
+              {t.duplicate && <span className="eh-tab-dup" title="重复标签页">重复</span>}
               <span className="eh-tab-title">{t.title || (t.kind === 'newtab' ? '新标签页' : t.url) || '新标签页'}</span>
               <button className="eh-tab-close" aria-label="关闭标签页" onClick={(e) => { e.stopPropagation(); void run(() => tabsClose(t.id)) }}>×</button>
             </div>
@@ -716,6 +740,15 @@ export default function App() {
         </div>
       )}
 
+      {webCtx && (
+        <div className="eh-modal-mask" data-testid="web-context-menu" onMouseDown={(e) => { if (e.target === e.currentTarget) setWebCtx(null) }}>
+          <div className="eh-webctx" role="menu">
+            <div className="eh-webctx-kind">网页菜单 · {webCtx.kind}</div>
+            {webCtxItems.map(([id, label]) => <button key={id} className="eh-ctxitem" data-testid={`webctx-${id}`} onClick={() => webCtxAction(String(id))}>{label}</button>)}
+            <button className="eh-ctxitem" onClick={() => setWebCtx(null)}>关闭</button>
+          </div>
+        </div>
+      )}
       {notice && <div className="eh-notice" data-testid="notice" role="status">{notice}</div>}
       {introOpen && <IntroWizard settings={settings} engines={engines} onDone={() => {}} />}
     </div>

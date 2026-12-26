@@ -322,3 +322,19 @@ pub fn tabs_close_others(id: u64) -> Result<usize, String> {
 pub fn download_action(id: String, action: String) -> Result<serde_json::Value, String> {
     state::with_state(|s| s.download_action(&id, &action)).unwrap_or_else(|| Err("state not initialised".into()))
 }
+
+
+#[tauri::command]
+pub fn tabs_set_group(id: u64, name: String, color: String) -> Result<serde_json::Value, String> {
+    state::with_state(|s| s.set_tab_group(id, &name, &color)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn tabs_clear_group(id: u64) -> Result<(), String> {
+    state::with_state(|s| s.clear_tab_group(id)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+
+#[tauri::command]
+pub fn print_page() -> Result<(), String> {
+    state::with_state(|s| s.print_page()).unwrap_or_else(|| Err("state not initialised".into()))
+}

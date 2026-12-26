@@ -15,6 +15,9 @@ export interface TabSnapshot {
   pinned: boolean
   muted: boolean
   zoom: number
+  groupName?: string | null
+  groupColor?: string | null
+  duplicate?: boolean
 }
 
 export interface BrowserSnapshot {

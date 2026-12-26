@@ -7,7 +7,7 @@ use std::path::Path;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 pub const HISTORY_CAP: i64 = 1000;
 pub const DOWNLOADS_CAP: i64 = 500;
 
@@ -47,6 +47,10 @@ const MIGRATION_V2: &str = r#"
 ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN zoom REAL NOT NULL DEFAULT 1.05;
+"#;
+
+const MIGRATION_V3: &str = r#"
+CREATE TABLE IF NOT EXISTS tab_groups(tab_index INTEGER PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL DEFAULT '#1565c0');
 "#;
 
 pub struct Store {
@@ -167,6 +171,13 @@ impl Store {
                 )?;
                 if has == 0 { tx.execute_batch(ddl)?; }
             }
+            tx.pragma_update(None, "user_version", 2)?;
+            tx.commit()?;
+            v = 2;
+        }
+        if v == 2 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V3)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
             v = SCHEMA_VERSION;
@@ -266,6 +277,22 @@ impl Store {
     pub fn history_delete(&self, id: i64) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history WHERE id=?1", params![id])?) }
     pub fn history_delete_url(&self, url: &str) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history WHERE url=?1", params![url])?) }
     pub fn history_clear(&self) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history", [])?) }
+
+    // ---------- tab groups (v3) ----------
+    pub fn tab_groups_list(&self) -> Result<Vec<(i64, String, String)>> {
+        let mut st = self.conn.prepare("SELECT tab_index,name,color FROM tab_groups ORDER BY tab_index")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+    pub fn tab_groups_replace(&self, groups: &[(i64, String, String)]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM tab_groups", [])?;
+        for (i, name, color) in groups {
+            tx.execute("INSERT INTO tab_groups(tab_index,name,color) VALUES(?1,?2,?3)", params![i, name, color])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
 
     // ---------- site permissions ----------
     pub fn site_permissions_list(&self) -> Result<Vec<SitePermissionRow>> {
@@ -415,10 +442,10 @@ mod tests {
     #[test]
     fn schema_v2_creates_all_tables() {
         let s = Store::open_in_memory().unwrap();
-        assert_eq!(s.schema_version().unwrap(), 2);
+        assert_eq!(s.schema_version().unwrap(), 3);
         let mut st = s.conn.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").unwrap();
         let names: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
-        for t in ["meta","settings","bookmarks","history","history_visits","downloads","site_permissions","sessions"] {
+        for t in ["meta","settings","bookmarks","history","history_visits","downloads","site_permissions","sessions","tab_groups"] {
             assert!(names.iter().any(|n| n == t), "missing {t}");
         }
     }
@@ -489,7 +516,7 @@ mod tests {
             conn.execute("INSERT INTO sessions(window_id,tab_index,url,virtual_url,active) VALUES(1,0,'https://old.test','',1)", []).unwrap();
         }
         let s = Store::open(&path).unwrap();
-        assert_eq!(s.schema_version().unwrap(), 2);
+        assert_eq!(s.schema_version().unwrap(), 3);
         let r = s.session_load(1).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].url, "https://old.test");
