@@ -317,3 +317,39 @@ describe('S3 supplement: crash recovery banner', () => {
     await waitFor(() => expect(h.calls).toContain('invoke:ack_crash_recovery'))
   })
 })
+
+describe('S3 supplement: omnibox suggestions', () => {
+  it('fetches suggestions and keyboard selects a URL', async () => {
+    capture()
+    h.invokeHandler = async (cmd: string, args: any) => {
+      if (cmd === 'browser_snapshot') return snap([tab(1)])
+      if (cmd === 'omnibox_query') return { rid: args.rid, items: [{ key: 'k1', title: 'Hello Page', url: 'https://hello.test/', kind: 'history' }] }
+      return undefined
+    }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('omnibox')).toBeTruthy())
+    fireEvent.focus(screen.getByTestId('omnibox'))
+    fireEvent.change(screen.getByTestId('omnibox'), { target: { value: 'hel' } })
+    await waitFor(() => expect(screen.getByTestId('omnibox-suggestions').textContent).toContain('Hello Page'), { timeout: 1500 })
+    fireEvent.keyDown(screen.getByTestId('omnibox'), { key: 'ArrowDown' })
+    fireEvent.keyDown(screen.getByTestId('omnibox'), { key: 'Enter' })
+    await waitFor(() => expect(h.all.some((c) => c.cmd === 'omnibox_commit' && c.args.text === 'https://hello.test/')).toBe(true))
+  })
+  it('removes a single suggestion without committing it', async () => {
+    capture()
+    h.invokeHandler = async (cmd: string, args: any) => {
+      if (cmd === 'browser_snapshot') return snap([tab(1)])
+      if (cmd === 'omnibox_query') return { rid: args.rid, items: [{ key: 'k1', title: 'Hello Page', url: 'https://hello.test/', kind: 'history' }] }
+      if (cmd === 'suggestion_dismiss') return 1
+      return undefined
+    }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('omnibox')).toBeTruthy())
+    fireEvent.focus(screen.getByTestId('omnibox'))
+    fireEvent.change(screen.getByTestId('omnibox'), { target: { value: 'hel' } })
+    await waitFor(() => expect(screen.getByTestId('omnibox-suggestions')).toBeTruthy(), { timeout: 1500 })
+    fireEvent.mouseDown(screen.getByTestId('ac-remove-0'))
+    await waitFor(() => expect(h.all.find((c) => c.cmd === 'suggestion_dismiss')?.args).toEqual({ url: 'https://hello.test/' }))
+    await waitFor(() => expect(screen.queryByTestId('omnibox-suggestions')).toBeNull())
+  })
+})

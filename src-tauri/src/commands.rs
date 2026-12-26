@@ -298,3 +298,15 @@ pub fn permission_set(origin: String, feature: String, decision: String) -> Resu
 pub fn permission_reset(origin: String, feature: String) -> Result<usize, String> {
     state::with_state(|s| s.reset_site_permission(&origin, &feature)).unwrap_or_else(|| Err("state not initialised".into()))
 }
+
+
+#[tauri::command]
+pub fn suggestion_dismiss(url: String) -> Result<usize, String> {
+    state::with_state(|s| s.dismiss_suggestion(&url)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+
+#[tauri::command]
+pub fn bookmark_import_items(items: Vec<serde_json::Value>) -> Result<usize, String> {
+    state::with_state(|s| s.import_bookmarks(&items)).unwrap_or_else(|| Err("state not initialised".into()))
+}

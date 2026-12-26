@@ -779,6 +779,26 @@ impl AppState {
 
     pub fn omnibox_query(&self, text: &str) -> Vec<AcEntry> { self.autocomplete.search(text) }
 
+    pub fn import_bookmarks(&mut self, items: &[Value]) -> Result<usize, String> {
+        let mut n = 0usize;
+        for it in items {
+            let url = it.get("url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if url.is_empty() { continue; }
+            let title = it.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let folder = it.get("folder").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            self.store.bookmark_add(&title, &url, &folder, now_unix()).map_err(|e| e.to_string())?;
+            n += 1;
+        }
+        if n > 0 { self.refresh_autocomplete(); emit_event("bookmarks://changed", json!({"imported": n})); }
+        Ok(n)
+    }
+
+    pub fn dismiss_suggestion(&mut self, url: &str) -> Result<usize, String> {
+        let n = self.store.history_delete_url(url).map_err(|e| e.to_string())?;
+        self.refresh_autocomplete();
+        Ok(n)
+    }
+
     pub fn internal_snapshot(&self, page: &str) -> Value {
         match page {
             "settings" => json!({"page":"settings","settings": self.settings, "runtimeVersion": self.runtime_version}),

@@ -74,6 +74,8 @@ fn main() {
             commands::permission_set,
             commands::permission_reset,
             commands::ack_crash_recovery,
+            commands::suggestion_dismiss,
+            commands::bookmark_import_items,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");

@@ -204,3 +204,12 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - **异常退出恢复（P0 一部分）**：state 用 meta `runtime_clean`：启动时若上次为 `0` → `crashed_last_run=true` 并强制 `restore_last_session`；启动后写 `0`，`WindowEvent::CloseRequested` → `mark_clean_shutdown()` 写 `1`。`BrowserSnapshot.crashedLastRun` 暴露；App 显示 `crash-recovery-bar`（带 `crash-recovery-ack` → `ack_crash_recovery`），明确“私密标签不会恢复”。（真实 kill/重启的端到端证据仍待下轮 Windows 驱动；本轮只做代码/单测。）
 - 同时修用后的编译/单测：`cargo test --workspace` → bin 1、ehone-core 34、ehone-engine 2（新增 permission origin/kind + browsing kind 旧测）、ehone-store 6（新增 site_permissions roundtrip）、legacy_import 6，全过；`npm run verify` → 5 files, **49 passed**（新增 `permissions.test.ts` + site-info modal test + crash banner test）；`npm run build` → `dist/assets/index-DhLczl7_.js 191.75kB`、`index-B4MA3EVd.css 17.03kB`；`cargo build -p ehone-browser-3` → Finished dev。
 - **未做（本轮不冒充）**：建议中 P1/P2 其他项全部未做（下载管理细化、标签组、书签导入导出、打印/PDF、书签文件夹 UI、多配置文件等）；`PermissionRequested` 的运行时行为、权限设置后页面实际 allow/deny、崩溃强杀重启恢复都**没有真实窗口验证**（等用户不再玩游戏后再跑）。站点权限 UI 中“弹窗权限”未映射 WebView2 permission kind，文案说明由 NewWindowRequested 接管。
+
+## 2026-12-26 追加：Chrome 风格补充建议第二批（仅静态）
+
+在上一条“第一批”基础上继续补 P1 中可静态闭环的项（仍按用户要求未启动浏览器/未跑真实窗口）：
+
+- **地址栏建议**：App 输入时调用现有 `omnibox_query`（120ms debounce），`omnibox-suggestions` 下拉支持 ArrowUp/ArrowDown 高亮、Enter 选 URL 或仍 commit 文本、Escape 关闭；每条有 `ac-remove-N` 删除调用 `suggestion_dismiss`（新增 store `history_delete_url` + state `dismiss_suggestion` + command，删 history 后 `refresh_autocomplete` 不再出现）。打开建议时 `overlayHidesContent` 包含 acOpen，避免 native content 压住下拉。`s3-review.test.tsx` 增键盘选择和单条删除两条。
+- **书签文件夹 / 导入导出**：InternalPage 收藏页新增文件夹过滤 `bookmark-folder-filter`、每条的 folder 显示、编辑 modal 的 folder 字段（App书签 modal 也补 folder）、`bookmark-export-html` 走 Netscape Bookmark HTML（`src/lib/bookmarkHtml.ts::bookmarkToNetscapeHtml`，Blob 下载）、`bookmark-import-file` 用 `DOMParser` 解析 Chrome 格式 HTML 后 `bookmark_import_items` 批量 `bookmark_add`（新 command/state `import_bookmarks`）。`bookmarkHtml.test.ts` 2 条 roundtrip/Chrome 格式通过。
+- **静态验证**：`npm run verify` → **6 files, 53 passed**；`cargo test --workspace` → bin 1、ehone-core 34、ehone-engine 2、ehone-store 6、legacy_import 6 全过；`npm run build` → `dist/assets/index-DmFQsz3E.js 196.30kB` / `index-Bx_EC6sm.css 18.28kB`；`cargo build -p ehone-browser-3` → Finished dev。
+- **仍未做 / 不冒充**：文档 P1 的下载管理器（只有静态 download 行展示，无 pause/resume/cancel）、标签组、页面右键自定义菜单（仍 WebView2 原生）、打印/PDF；P2 全部（多配置文件、扩展、密码、同步、翻译、侧栏等）仅为评估项未开始。所有新 UI/IPC/WebView2 权限行为继续待真实窗口复测（本轮未跑）。

@@ -264,6 +264,7 @@ impl Store {
         Ok(rows)
     }
     pub fn history_delete(&self, id: i64) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history WHERE id=?1", params![id])?) }
+    pub fn history_delete_url(&self, url: &str) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history WHERE url=?1", params![url])?) }
     pub fn history_clear(&self) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history", [])?) }
 
     // ---------- site permissions ----------

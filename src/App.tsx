@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import type { BrowserSnapshot } from './ipc/types'
 import {
-  browserSnapshot, navBack, navForward, navHome, navReload, navStop, omniboxCommit,
+  browserSnapshot, navBack, navForward, navHome, navReload, navStop, omniboxCommit, omniboxQuery, suggestionDismiss,
   tabsActivate, tabsClose, tabsCreate, tabsCreatePrivate, openInternal,
   tabsSetPinned, tabsToggleMute, tabsDuplicate, tabsReopenClosed, tabsReorder,
   zoomStep, zoomReset, bookmarkBarItems, bookmarkToggleCurrent, bookmarkDelete, bookmarkUpdate,
@@ -80,6 +80,10 @@ function IntroWizard({ settings, engines, onDone }: { settings: Record<string, a
 export default function App() {
   const [snap, setSnap] = useState<BrowserSnapshot | null>(null)
   const [draft, setDraft] = useState('')
+  const [acItems, setAcItems] = useState<any[]>([])
+  const [acIndex, setAcIndex] = useState(-1)
+  const [acOpen, setAcOpen] = useState(false)
+  const [dismissedAc, setDismissedAc] = useState<Set<string>>(new Set())
   const [err, setErr] = useState('')
   const [bm, setBm] = useState<BookmarkItem[]>([])
   const [bmVersion, setBmVersion] = useState(0)
@@ -110,6 +114,8 @@ export default function App() {
   const prevActiveRef = useRef<number | null>(null)
   const actionRef = useRef<(action: string) => void>(() => {})
   const queueRef = useRef<Promise<unknown>>(Promise.resolve())
+  const acSeq = useRef(0)
+  const acTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     let alive = true
@@ -133,15 +139,30 @@ export default function App() {
   const introOpen = !!snap && settings.intro_completed === false
   const shortcuts = useMemo(() => normalizeShortcuts(shortcutMap), [shortcutMap])
   const shortcutSig = JSON.stringify(settings.shortcuts ?? {})
-  const overlayHidesContent = introOpen || tabSearchOpen || clearDataOpen || !!bookmarkEdit || siteInfoOpen
+  const overlayHidesContent = introOpen || tabSearchOpen || clearDataOpen || !!bookmarkEdit || siteInfoOpen || acOpen
   const baseContentTop = showBookmarkBar ? 118 : 88
   const contentTop = baseContentTop + (findOpen ? 44 : 0)
   const currentFind = findResult.tabId === activeId ? findResult : { tabId: activeId ?? 0, active: -1, total: 0 }
   // WebView2 ICoreWebView2Find::ActiveMatchIndex is 1-based (-1 when none).
   const findCountText = currentFind.total > 0 ? `${currentFind.active >= 1 ? Math.min(currentFind.active, currentFind.total) : 0}/${currentFind.total}` : '0/0'
+  const acVisible = useMemo(() => acItems.filter((it) => !dismissedAc.has(String(it.url || it.key || ''))), [acItems, dismissedAc])
   const siteOrigin = active?.kind === 'web' ? originOfUrl(active.url) : ''
 
   useEffect(() => { if (!editing.current) setDraft(active?.kind === 'web' ? active.url : '') }, [active?.id, active?.kind, active?.url])
+
+  useEffect(() => {
+    const q = draft.trim()
+    if (!editing.current || !q) { setAcItems([]); setAcOpen(false); setAcIndex(-1); return }
+    const seq = ++acSeq.current
+    acTimer.current = window.setTimeout(() => {
+      omniboxQuery(q, seq).then((r) => {
+        if (seq !== acSeq.current) return
+        const items = Array.isArray(r?.items) ? r.items : []
+        setAcItems(items); setAcIndex(-1); setAcOpen(items.length > 0)
+      }).catch(() => { setAcItems([]); setAcOpen(false) })
+    }, 120)
+    return () => window.clearTimeout(acTimer.current)
+  }, [draft])
 
   useEffect(() => {
     if (snap?.theme === 'dark' || snap?.theme === 'light') document.documentElement.setAttribute('data-theme', snap.theme)
@@ -247,7 +268,14 @@ export default function App() {
     try { await next; setErr('') } catch (e) { setErr(String(e)); console.error(e) }
   }
   const openPage = (page: string) => run(() => openInternal(page))
-  const commit = async (text: string) => { if (!text.trim()) return; await run(() => omniboxCommit(text)); editing.current = false }
+  const commit = async (text: string) => { if (!text.trim()) return; setAcOpen(false); setAcIndex(-1); await run(() => omniboxCommit(text)); editing.current = false }
+  const chooseAc = (item: any) => { setAcOpen(false); setAcIndex(-1); void commit(String(item.url || item.title || '')) }
+  const removeAc = (e: React.MouseEvent, item: any) => {
+    e.preventDefault(); e.stopPropagation()
+    const key = String(item.url || item.key || '')
+    setDismissedAc((prev) => new Set(prev).add(key))
+    if (item.url) void run(() => suggestionDismiss(String(item.url)))
+  }
 
   const openFind = () => setFindOpen(true)
   const closeFind = () => {
@@ -517,10 +545,26 @@ export default function App() {
             placeholder="搜索或输入网址"
             aria-label="地址栏"
             onFocus={(e) => { editing.current = true; e.currentTarget.select() }}
-            onBlur={() => { editing.current = false }}
+            onBlur={() => { editing.current = false; window.setTimeout(() => setAcOpen(false), 120) }}
             onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(draft) } }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' && acOpen && acVisible.length > 0) { e.preventDefault(); setAcIndex((i) => Math.min(i + 1, acVisible.length - 1)) }
+              else if (e.key === 'ArrowUp' && acOpen && acVisible.length > 0) { e.preventDefault(); setAcIndex((i) => Math.max(i - 1, 0)) }
+              else if (e.key === 'Enter') { e.preventDefault(); if (acOpen && acIndex >= 0 && acVisible[acIndex]) chooseAc(acVisible[acIndex]); else void commit(draft) }
+              else if (e.key === 'Escape') { setAcOpen(false); setAcIndex(-1) }
+            }}
           />
+          {acOpen && acVisible.length > 0 && (
+            <div className="eh-ac-list" data-testid="omnibox-suggestions" role="listbox" aria-label="地址栏建议">
+              {acVisible.map((it, i) => (
+                <div key={String(it.key ?? it.url ?? i)} className={'eh-ac-row' + (i === acIndex ? ' eh-ac-row-active' : '')} role="option" aria-selected={i === acIndex} onMouseDown={(e) => { e.preventDefault(); chooseAc(it) }}>
+                  <span className="eh-ac-kind">{it.kind || 'suggestion'}</span>
+                  <span className="eh-ac-main"><b>{it.title || it.url}</b><small>{it.url}</small></span>
+                  <button className="eh-ac-remove" aria-label="删除这条建议" data-testid={`ac-remove-${i}`} onMouseDown={(e) => removeAc(e, it)}>×</button>
+                </div>
+              ))}
+            </div>
+          )}
         </form>
 
         <button className="eh-iconbtn" data-testid="bookmark-star" aria-label="收藏当前页" title="收藏当前页" onClick={toggleBookmarkStar}>☆</button>
@@ -635,6 +679,7 @@ export default function App() {
             <div className="eh-modal-head"><h2>编辑收藏</h2><button className="eh-iconbtn" aria-label="关闭编辑收藏" onClick={() => setBookmarkEdit(null)}>×</button></div>
             <label className="eh-field"><span>标题</span><input className="eh-input" data-testid="bookmark-edit-title" value={bookmarkEdit.title} onChange={(e) => setBookmarkEdit({ ...bookmarkEdit, title: e.target.value })} /></label>
             <label className="eh-field"><span>网址</span><input className="eh-input" data-testid="bookmark-edit-url" value={bookmarkEdit.url} onChange={(e) => setBookmarkEdit({ ...bookmarkEdit, url: e.target.value })} /></label>
+            <label className="eh-field"><span>文件夹</span><input className="eh-input" data-testid="bookmark-edit-folder" value={bookmarkEdit.folder ?? ''} onChange={(e) => setBookmarkEdit({ ...bookmarkEdit, folder: e.target.value })} /></label>
             <div className="eh-modal-actions">
               <button className="eh-btn eh-btn-secondary" onClick={() => setBookmarkEdit(null)}>取消</button>
               <button className="eh-btn" data-testid="bookmark-edit-save" onClick={saveBookmarkEdit}>保存</button>

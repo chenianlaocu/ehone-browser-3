@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import {
-  internalSnapshot, historyClear, historyDelete, bookmarkDelete, bookmarkUpdate, openInternal,
+  internalSnapshot, historyClear, historyDelete, bookmarkDelete, bookmarkUpdate, bookmarkImportItems, openInternal,
   restartIntro, settingsSetPatch, shortcutsCheck, permissionReset,
 } from '../ipc/commands'
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFS, chordFromEvent, isReservedChord, normalizeShortcuts } from '../lib/shortcuts'
 import { decisionLabel, permissionLabel } from '../lib/permissions'
+import { downloadBookmarkFile, parseNetscapeBookmarks } from '../lib/bookmarkHtml'
 
 function fmtTime(ts: number) { try { return new Date(ts * 1000).toLocaleString('zh-CN') } catch { return String(ts) } }
 
@@ -72,6 +73,7 @@ export function InternalPage({ page }: { page: string }) {
   const [err, setErr] = useState('')
   const [editingBookmark, setEditingBookmark] = useState<any | null>(null)
   const [formMsg, setFormMsg] = useState('')
+  const [bookmarkFolder, setBookmarkFolder] = useState('all')
   const load = useCallback(async () => {
     try { setData(await internalSnapshot(page)); setErr('') } catch (e) { setErr(String(e)) }
   }, [page])
@@ -168,6 +170,8 @@ export function InternalPage({ page }: { page: string }) {
 
   if (page === 'bookmarks') {
     const items: any[] = data.items ?? []
+    const folders = Array.from(new Set(items.map((b) => String(b.folder ?? '')).filter(Boolean)))
+    const visible = bookmarkFolder === 'all' ? items : items.filter((b) => String(b.folder ?? '') === bookmarkFolder)
     const saveEdit = async () => {
       if (!editingBookmark) return
       const title = String(editingBookmark.title ?? '').trim(), url = String(editingBookmark.url ?? '').trim()
@@ -175,14 +179,20 @@ export function InternalPage({ page }: { page: string }) {
       try { await bookmarkUpdate(editingBookmark.id, title, url, editingBookmark.folder ?? ''); setEditingBookmark(null); setFormMsg(''); await load() } catch (e) { setFormMsg(String(e)) }
     }
     return <div className="eh-internal" data-testid="internal-bookmarks">
-      <h1>收藏 <small>{items.length} 条</small></h1>
-      <div className="eh-list">{items.map((b) => (
+      <h1>收藏 <small>{visible.length}/{items.length} 条</small></h1>
+      <div className="eh-bookmark-tools">
+        <label>文件夹 <select data-testid="bookmark-folder-filter" className="eh-input" value={bookmarkFolder} onChange={(e) => setBookmarkFolder(e.target.value)}><option value="all">全部</option>{folders.map((f) => <option key={f} value={f}>{f}</option>)}</select></label>
+        <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="bookmark-export-html" onClick={() => downloadBookmarkFile(items)}>导出 HTML</button>
+        <label className="eh-btn eh-btn-secondary eh-btn-mini">导入 HTML<input type="file" accept=".html,.htm" data-testid="bookmark-import-file" style={{ display: 'none' }} onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const rows = parseNetscapeBookmarks(await f.text()); const n = await bookmarkImportItems(rows); setFormMsg(`已导入 ${n} 条`); await load(); e.target.value = '' }} /></label>
+      </div>
+      {formMsg && <div className="eh-shortcut-msg" data-testid="bookmark-import-msg" role="status">{formMsg}</div>}
+      <div className="eh-list">{visible.map((b) => (
         <div className="eh-row" key={b.id}>
-          <div className="eh-row-main"><div className="t">{b.title}</div><div className="m">{b.url}</div></div>
+          <div className="eh-row-main"><div className="t">{b.title} <small>{b.folder || ''}</small></div><div className="m">{b.url}</div></div>
           <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`bookmark-edit-${b.id}`} onClick={() => { setFormMsg(''); setEditingBookmark({ ...b }) }}>编辑</button>
           <button className="eh-btn eh-btn-danger eh-btn-mini" onClick={async () => { await bookmarkDelete(b.id); await load() }}>删除</button>
         </div>))}
-        {items.length === 0 && <div className="eh-empty">暂无收藏</div>}
+        {visible.length === 0 && <div className="eh-empty">暂无收藏</div>}
       </div>
       {editingBookmark && (
         <div className="eh-modal-mask" data-testid="internal-bookmark-edit-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setEditingBookmark(null) }}>
@@ -190,6 +200,7 @@ export function InternalPage({ page }: { page: string }) {
             <div className="eh-modal-head"><h2>编辑收藏</h2><button className="eh-iconbtn" aria-label="关闭编辑收藏" onClick={() => setEditingBookmark(null)}>×</button></div>
             <label className="eh-field"><span>标题</span><input className="eh-input" data-testid="internal-bookmark-edit-title" value={editingBookmark.title ?? ''} onChange={(e) => setEditingBookmark({ ...editingBookmark, title: e.target.value })} /></label>
             <label className="eh-field"><span>网址</span><input className="eh-input" data-testid="internal-bookmark-edit-url" value={editingBookmark.url ?? ''} onChange={(e) => setEditingBookmark({ ...editingBookmark, url: e.target.value })} /></label>
+            <label className="eh-field"><span>文件夹</span><input className="eh-input" data-testid="internal-bookmark-edit-folder" value={editingBookmark.folder ?? ''} onChange={(e) => setEditingBookmark({ ...editingBookmark, folder: e.target.value })} /></label>
             {formMsg && <div className="eh-shortcut-msg" role="alert">{formMsg}</div>}
             <div className="eh-modal-actions">
               <button className="eh-btn eh-btn-secondary" onClick={() => { setEditingBookmark(null); setFormMsg('') }}>取消</button>

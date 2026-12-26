@@ -65,3 +65,7 @@ export const permissionSet = (origin: string, feature: string, decision: string)
 export const permissionReset = (origin: string, feature: string) => invoke<number>('permission_reset', { origin, feature })
 
 export const ackCrashRecovery = () => invoke<boolean>('ack_crash_recovery')
+
+export const suggestionDismiss = (url: string) => invoke<number>('suggestion_dismiss', { url })
+
+export const bookmarkImportItems = (items: any[]) => invoke<number>('bookmark_import_items', { items })

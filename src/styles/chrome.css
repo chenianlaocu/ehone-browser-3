@@ -117,3 +117,14 @@ body { font-size: var(--eh-font-size, 14px); }
 .eh-perm-allow { color: var(--success); }
 .eh-perm-deny { color: var(--error); }
 .eh-recovery-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border); background: var(--surface-muted); color: var(--text); font-size: 12px; }
+.eh-omnibox { position: relative; }
+.eh-ac-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 1200; max-height: 360px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); padding: 4px; }
+.eh-ac-row { display: flex; align-items: center; gap: var(--sp-2); padding: 6px 8px; border-radius: var(--radius); cursor: pointer; }
+.eh-ac-row:hover, .eh-ac-row-active { background: var(--eh-hover); }
+.eh-ac-kind { flex: 0 0 auto; min-width: 48px; font-size: 10px; color: var(--text-faint); text-transform: uppercase; }
+.eh-ac-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.eh-ac-main b { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eh-ac-main small { font-size: 11px; color: var(--text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eh-ac-remove { flex: 0 0 22px; height: 22px; border: none; border-radius: var(--radius); background: transparent; color: var(--text-light); cursor: pointer; }
+.eh-ac-remove:hover { background: var(--eh-active); color: var(--text); }
+.eh-bookmark-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin: 8px 0; } .eh-bookmark-tools label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-light); }
