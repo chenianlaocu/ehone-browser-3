@@ -92,6 +92,8 @@ struct ClosedTab {
     muted: bool,
     zoom: f64,
     private_: bool,
+    group_name: Option<String>,
+    group_color: Option<String>,
 }
 
 pub struct AppState {
@@ -435,9 +437,13 @@ impl AppState {
             sts.push(SessionTab { url, virtual_url: vu, active: self.active == Some(t.id), pinned: t.pinned, muted: t.muted, zoom: t.zoom });
         }
         let _ = self.store.session_save(1, &sts);
-        let groups: Vec<(i64, String, String)> = self.tabs.iter().enumerate()
-            .filter_map(|(i, t)| self.tab_groups.get(&t.id).map(|(n, c)| (i as i64, n.clone(), c.clone())))
-            .collect();
+        let mut groups: Vec<(i64, String, String)> = Vec::new();
+        let mut gi = 0i64;
+        for t in &self.tabs {
+            if t.private_ { continue; }
+            if let Some((n, c)) = self.tab_groups.get(&t.id) { groups.push((gi, n.clone(), c.clone())); }
+            gi += 1;
+        }
         let _ = self.store.tab_groups_replace(&groups);
     }
 
@@ -536,7 +542,8 @@ impl AppState {
         if self.tabs[i].pinned { return Err("已固定标签页不能关闭，请先取消固定".to_string()); }
         let was_active = self.active == Some(id);
         { let t = &self.tabs[i];
-          self.closed_tabs.push(ClosedTab { kind: t.kind, page: t.page.clone(), url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, muted: t.muted, zoom: t.zoom, private_: t.private_ });
+          let cg = self.tab_groups.get(&id).cloned();
+          self.closed_tabs.push(ClosedTab { kind: t.kind, page: t.page.clone(), url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, muted: t.muted, zoom: t.zoom, private_: t.private_, group_name: cg.clone().map(|x| x.0), group_color: cg.map(|x| x.1) });
           if self.closed_tabs.len() > 20 { self.closed_tabs.remove(0); } }
         self.tabs.remove(i);
         if self.engine.has_tab(id) { self.engine.close_tab(id); }
@@ -573,6 +580,7 @@ impl AppState {
         let c = self.closed_tabs.pop()?;
         let id = self.next_id; self.next_id += 1;
         self.tabs.push(TabRec { id, kind: c.kind, page: c.page.clone(), url: c.url.clone(), title: c.title.clone(), loading: false, can_go_back: false, can_go_forward: false, pinned: c.pinned, muted: c.muted, zoom: c.zoom, private_: c.private_ });
+        if let (Some(n), Some(c2)) = (c.group_name.clone(), c.group_color.clone()) { self.tab_groups.insert(id, (n, c2)); }
         if c.kind == TabKind::Web && !c.url.is_empty() { schedule_create_engine_tab(id, &c.url); }
         let _ = self.activate(id);
         Some(id)
@@ -591,6 +599,10 @@ impl AppState {
         let name = name.trim();
         if name.is_empty() { return Err("标签组名称不能为空".into()); }
         let color = if color.trim().is_empty() { "#1565c0" } else { color.trim() };
+        if let Some((old_name, _)) = self.tab_groups.get(&id).cloned() {
+            let ids: Vec<u64> = self.tab_groups.iter().filter(|(_, (n, _))| n == &old_name).map(|(i, _)| *i).collect();
+            for gid in ids { self.tab_groups.insert(gid, (name.to_string(), color.to_string())); }
+        } else { self.tab_groups.insert(id, (name.to_string(), color.to_string())); }
         self.tab_groups.insert(id, (name.to_string(), color.to_string()));
         self.persist_session();
         Ok(json!({"tabId": id, "name": name, "color": color}))
@@ -756,12 +768,18 @@ impl AppState {
         self.engine.print_page(id)
     }
 
-    pub fn save_pdf(&mut self) -> Result<String, String> {
+    pub fn save_pdf(&mut self, custom_path: Option<&str>) -> Result<String, String> {
         let id = self.active_web_id()?;
-        let dir = self.settings.get("download_dir").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Downloads")).unwrap_or_else(|_| std::env::temp_dir()));
-        let _ = std::fs::create_dir_all(&dir);
-        let path = dir.join(format!("ehone-page-{}.pdf", now_unix()));
+        let path = if let Some(p) = custom_path.map(str::trim).filter(|p| !p.is_empty()) {
+            std::path::PathBuf::from(p)
+        } else {
+            let dir = self.settings.get("download_dir").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Downloads")).unwrap_or_else(|_| std::env::temp_dir()));
+            let _ = std::fs::create_dir_all(&dir);
+            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            dir.join(format!("ehone-page-{ms}.pdf"))
+        };
+        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
         self.engine.print_to_pdf(id, &path.to_string_lossy())?;
         Ok(path.to_string_lossy().to_string())
     }

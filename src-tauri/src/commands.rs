@@ -351,8 +351,8 @@ pub fn download_open(id: String, reveal: bool) -> Result<(), String> {
 
 
 #[tauri::command]
-pub fn save_pdf() -> Result<String, String> {
-    state::with_state(|s| s.save_pdf()).unwrap_or_else(|| Err("state not initialised".into()))
+pub fn save_pdf(path: Option<String>) -> Result<String, String> {
+    state::with_state(|s| s.save_pdf(path.as_deref())).unwrap_or_else(|| Err("state not initialised".into()))
 }
 
 

@@ -82,7 +82,7 @@ export const printPage = () => invoke<void>('print_page')
 export const downloadRetry = (id: string) => invoke<void>('download_retry', { id })
 export const downloadOpen = (id: string, reveal = false) => invoke<void>('download_open', { id, reveal })
 
-export const savePdf = () => invoke<string>('save_pdf')
+export const savePdf = (path?: string) => invoke<string>('save_pdf', { path: path ?? null })
 
 export const bookmarkDedupe = () => invoke<number>('bookmark_dedupe')
 

@@ -617,12 +617,13 @@ impl Engine {
                         let did = format!("dl-{}", now_millis());
                         let (mut state, mut received, mut total, url, mut path) = read_download(&op);
                         let dd = dl_dir.borrow().clone();
-                        if !dd.is_empty() {
+                        if !dd.is_empty() && std::fs::create_dir_all(&dd).is_ok() {
                             if let Some(fname) = Path::new(&path).file_name() {
                                 let dest = Path::new(&dd).join(fname);
                                 let w = wide(&dest.to_string_lossy());
-                                let _ = unsafe { a.SetResultFilePath(PCWSTR(w.as_ptr())) };
-                                path = dest.to_string_lossy().to_string();
+                                if unsafe { a.SetResultFilePath(PCWSTR(w.as_ptr())) }.is_ok() {
+                                    path = dest.to_string_lossy().to_string();
+                                }
                             }
                         }
                         let op_for_br = op.clone(); let sink_br = sink_dl.clone(); let id_br = did.clone();

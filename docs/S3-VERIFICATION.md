@@ -233,3 +233,5 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - 收藏栏 overflow：`.eh-bookmarkbar{overflow:visible;z-index:40}`，`bmOverflow` 纳入 overlayHidesContent（临时隐藏 native content），Escape/外点关闭。
 - 小修：engine_hint 选择填 `hint` 不误搜；bookmark 建议删除不再删 history；模板 input key 随值重挂并对前/后端校验 http(s)+{}；permission 补齐 file_read_write/multiple_downloads/local_fonts；清理 profile 失败返回 partial/error 不再丢已删 SQLite 状态；ContextMenu edit 不再弹 React page menu、音视频有媒体菜单、link selection 加复制。
 - 静态：npm verify 6 files/54 passed；cargo test 1+35+2+6+6 全过。`npm run build` 通过（`index-DmFQsz3E.js`→请以实际产物为准）。真实窗口验收仍待跑。
+
+- fc1714e 验收后续：补标签组共享改名/颜色同步与 private 索引对齐、关闭重开组恢复；下载目录 create_dir_all + SetResultFilePath 错误不再采用、PDF 毫秒文件名 + 可选另存路径 prompt；face context edit 不再 React 菜单、音视频/selection 菜单补项。`npm run verify` 54 passed；cargo 1+35+2+6+6 全过。真实窗口验收仍待。

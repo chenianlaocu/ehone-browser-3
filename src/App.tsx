@@ -517,7 +517,7 @@ export default function App() {
     else if (act === 'forward' && active) void run(() => navForward(active.id))
     else if (act === 'reload' && active) void run(() => navReload(active.id))
     else if (act === 'print') void run(() => printPage())
-    else if (act === 'save_pdf') void run(async () => { const p = await savePdf(); setNotice('已保存 PDF：' + p) })
+    else if (act === 'save_pdf') { const target = window.prompt('保存为 PDF 的路径（留空使用下载目录）', ''); if (target !== null) void run(async () => { const p = await savePdf(target || undefined); setNotice('已保存 PDF：' + p) }) }
   }
   const webCtxItems = webCtx ? (webCtx.kind === 'link'
     ? [['open_new', '在新标签页中打开'], ['copy_link', '复制链接地址'], ...(webCtx.selection ? [['copy_text', '复制所选文字'], ['search_text', '搜索选中文字']] : [])]
