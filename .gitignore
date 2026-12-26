@@ -24,3 +24,5 @@ spikes/wv2-spike/run/ready.flag
 /tests/s3/out/data-review-udf/
 /tests/s3/out/s3-review-autotest.log
 /tests/s3/out/Private-session-*/
+/tests/s3/out/s3-review-stderr.log
+/tests/s3/out/s3-review-stdout.log

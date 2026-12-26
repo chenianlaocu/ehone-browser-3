@@ -9,6 +9,8 @@ describe('shortcut helpers', () => {
     expect(canonicalShortcut('alt+f')).toBe('Alt+F')
     expect(canonicalShortcut('Ctrl+')).toBeNull()
     expect(canonicalShortcut('Hyper+X')).toBeNull()
+    expect(canonicalShortcut('Win+T')).toBeNull()
+    expect(canonicalShortcut('Meta+T')).toBeNull()
   })
   it('reserves fixed browser chords', () => {
     expect(isReservedChord('F11')).toBe(true)

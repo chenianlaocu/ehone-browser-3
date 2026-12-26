@@ -15,11 +15,12 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, ContextMenuRequestedEventHandler,
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
-    FindStartCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler,
+    FindStartCompletedHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler, SourceChangedEventHandler,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{E_POINTER, HANDLE, HINSTANCE, HWND, RECT};
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
@@ -87,7 +88,11 @@ unsafe fn pwstr_to_string(p: PWSTR) -> String {
         while *p.0.add(len) != 0 {
             len += 1;
         }
-        String::from_utf16_lossy(std::slice::from_raw_parts(p.0, len))
+        let out = String::from_utf16_lossy(std::slice::from_raw_parts(p.0, len));
+        // WebView2 returns CoTaskMem-allocated PWSTR for every string getter (title/URI/context).
+        // Copy first, then release exactly once with the matching allocator.
+        CoTaskMemFree(Some(p.0 as *const std::ffi::c_void));
+        out
     }
 }
 
@@ -529,13 +534,12 @@ impl Engine {
         }
 
         // ContextMenuRequested: capture target metadata; default WebView2 menu remains available.
-        let mut token = 0i64;
+        // ICoreWebView2_11 is optional for older Runtime: a miss must not prevent tab creation.
         let sink_ctx = self.sink.clone();
-        unsafe {
-            webview
-                .cast::<ICoreWebView2_11>()
-                .map_err(e2s)?
-                .add_ContextMenuRequested(
+        if let Ok(w11) = webview.cast::<ICoreWebView2_11>() {
+            let mut token = 0i64;
+            let _ = unsafe {
+                w11.add_ContextMenuRequested(
                     &ContextMenuRequestedEventHandler::create(Box::new(move |_sender, args| {
                         if let Some(a) = args {
                             let info = read_context(&a);
@@ -548,7 +552,7 @@ impl Engine {
                     })),
                     &mut token,
                 )
-                .map_err(e2s)?;
+            };
         }
 
         // AcceleratorKeyPressed: browser shortcuts work while focus is inside a remote page.
@@ -567,8 +571,12 @@ impl Engine {
                                 let ctrl = key_down(0x11);
                                 let alt = key_down(0x12);
                                 let shift = key_down(0x10);
-                                let handled = (sink_acc.borrow_mut())(id, TabEvent::Accelerator { vk, ctrl, alt, shift });
-                                if handled { let _ = unsafe { a.SetHandled(true) }; }
+                                let win = key_down(0x5B) || key_down(0x5C);
+                                // Shortcut grammar rejects Win; don't reinterpret Win+<key> as a plain shortcut.
+                                if !win {
+                                    let handled = (sink_acc.borrow_mut())(id, TabEvent::Accelerator { vk, ctrl, alt, shift });
+                                    if handled { let _ = unsafe { a.SetHandled(true) }; }
+                                }
                             }
                         }
                         Ok(())
@@ -741,15 +749,26 @@ impl Engine {
         unsafe { find.Stop() }.map_err(e2s)
     }
 
-    /// Clear default-profile cache/cookies via CoreWebView2Profile.ClearBrowsingDataAll (ASYNC, confirmed).
-    pub fn clear_browsing_data(&self) -> Result<bool, String> {
+    /// Return the exact CoreWebView2 browsing-data bitmask for the user's selection.
+    /// cache -> Cache Storage + disk cache only; cookies -> cookies only. Never ALL_PROFILE.
+    pub fn browsing_data_kinds(cache: bool, cookies: bool) -> COREWEBVIEW2_BROWSING_DATA_KINDS {
+        let mut kinds = COREWEBVIEW2_BROWSING_DATA_KINDS(0);
+        if cache { kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE; kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE; }
+        if cookies { kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES; }
+        kinds
+    }
+
+    /// Clear only the selected categories of the default profile via Profile2.ClearBrowsingData(kinds).
+    pub fn clear_browsing_data(&self, cache: bool, cookies: bool) -> Result<bool, String> {
+        let kinds = Self::browsing_data_kinds(cache, cookies);
+        if kinds.0 == 0 { return Ok(false); }
         let Some(t) = self.tabs.values().find(|t| !t.private_) else { return Ok(false); };
         let w13 = t.webview.cast::<ICoreWebView2_13>().map_err(e2s)?;
         let profile = unsafe { w13.Profile() }.map_err(e2s)?;
         let p2 = profile.cast::<ICoreWebView2Profile2>().map_err(e2s)?;
         let res = ClearBrowsingDataCompletedHandler::wait_for_async_operation(
             Box::new(move |handler| {
-                unsafe { p2.ClearBrowsingDataAll(&handler) }.map_err(webview2_com::Error::WindowsError)
+                unsafe { p2.ClearBrowsingData(kinds, &handler) }.map_err(webview2_com::Error::WindowsError)
             }),
             Box::new(move |hr| {
                 hr?;
@@ -758,6 +777,36 @@ impl Engine {
         );
         res.map_err(|e| format!("clear_browsing_data: {e:?}"))?;
         Ok(true)
+    }
+
+    /// Test/verification probe: add a cookie to the default profile via CoreWebView2CookieManager.
+    pub fn add_probe_cookie(&self, id: u64, name: &str, value: &str, domain: &str, path: &str) -> Result<(), String> {
+        let t = self.tabs.get(&id).ok_or_else(|| format!("no tab {id}"))?;
+        let cm = unsafe { t.webview.cast::<ICoreWebView2_2>().map_err(e2s)?.CookieManager().map_err(e2s)? };
+        let (n, v, d, pth) = (wide(name), wide(value), wide(domain), wide(path));
+        let cookie = unsafe { cm.CreateCookie(PCWSTR(n.as_ptr()), PCWSTR(v.as_ptr()), PCWSTR(d.as_ptr()), PCWSTR(pth.as_ptr())) }.map_err(e2s)?;
+        unsafe { cm.AddOrUpdateCookie(&cookie) }.map_err(e2s)
+    }
+
+    /// Test/verification probe: total cookies visible to the default profile for a URI.
+    pub fn probe_cookie_count(&self, id: u64, uri: &str) -> Result<usize, String> {
+        let t = self.tabs.get(&id).ok_or_else(|| format!("no tab {id}"))?;
+        let cm = unsafe { t.webview.cast::<ICoreWebView2_2>().map_err(e2s)?.CookieManager().map_err(e2s)? };
+        let u = wide(uri);
+        let (tx, rx) = std::sync::mpsc::channel::<usize>();
+        let res = GetCookiesCompletedHandler::wait_for_async_operation(
+            Box::new(move |handler| unsafe { cm.GetCookies(PCWSTR(u.as_ptr()), &handler) }.map_err(webview2_com::Error::WindowsError)),
+            Box::new(move |hr, list| {
+                hr?;
+                let list = list.ok_or_else(|| windows::core::Error::from(E_POINTER))?;
+                let mut n = 0u32;
+                unsafe { list.Count(&mut n) }?;
+                let _ = tx.send(n as usize);
+                Ok(())
+            }),
+        );
+        res.map_err(|e| format!("probe_cookie_count: {e:?}"))?;
+        rx.recv().map_err(e2s)
     }
 
     /// Copy Unicode text to the Windows clipboard (called on UI thread).
@@ -826,3 +875,22 @@ pub fn set_dpi_awareness() {
 
 #[allow(dead_code)]
 fn _keep_imports_used(_: RECT) {}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browsing_data_kinds_are_selected_not_all_profile() {
+        let c = Engine::browsing_data_kinds(true, false);
+        assert_eq!(c.0, COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0);
+        assert_ne!(c.0 & COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0, COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0);
+        let k = Engine::browsing_data_kinds(false, true);
+        assert_eq!(k.0, COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0);
+        assert_ne!(k.0, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE.0);
+        let both = Engine::browsing_data_kinds(true, true);
+        assert_eq!(both.0, COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0);
+        assert_eq!(Engine::browsing_data_kinds(false, false).0, 0);
+    }
+}

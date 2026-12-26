@@ -54,6 +54,9 @@ pub fn maybe_start(app: AppHandle) {
 <input id="edit" value="editable text"></body></html>"#;
         let _ = fs::write(&file, html);
         let file_url = format!("file:///{}", file.to_string_lossy().replace('\\', "/"));
+        let priv_file = data_dir.join("private-review-target.html");
+        let _ = fs::write(&priv_file, "<!doctype html><meta charset=utf-8><title>Private Review Target</title><h1>Private only</h1>");
+        let private_url = format!("file:///{}", priv_file.to_string_lossy().replace('\\', "/"));
 
         let a = app.clone(); let url = file_url.clone();
         let id_slot = Arc::new(AtomicU64::new(0)); let slot2 = id_slot.clone();
@@ -147,7 +150,7 @@ pub fn maybe_start(app: AppHandle) {
         });
 
         std::thread::sleep(Duration::from_millis(550));
-        let priv_url = file_url.clone();
+        let priv_url = private_url.clone();
         on_main(&app, move || {
             let lf = state::with_state(|s| s.last_find()).flatten();
             let ok = matches!(lf, Some((_, a, total)) if a == -1 && total == 0);
@@ -173,6 +176,29 @@ pub fn maybe_start(app: AppHandle) {
             let session_ok = rows.len() == nonprivate;
             let tabdesc = pt.as_ref().map(|t| format!("kind={} private={} url={} loading={}", t.kind, t.private_, t.url, t.loading)).unwrap_or_default();
             log_line(&format!("REVIEW_PRIVATE_UDF={} tab_ok={} dir_ok={} tab={} private={:?} default={:?} rows={} nonprivate={}", b(p_ok && dir_ok && session_ok), p_ok, dir_ok, tabdesc, priv_dir, def_dir, rows.len(), nonprivate));
+            let hist = state::with_state(|s| s.store.history_list(1000).unwrap_or_default()).unwrap_or_default();
+            let hist_leak = hist.iter().any(|h| h.url.contains("private-review-target"));
+            let ac = state::with_state(|s| serde_json::to_string(&s.omnibox_query("private-review-target")).unwrap_or_default()).unwrap_or_default();
+            let ac_leak = ac.contains("private-review-target");
+            log_line(&format!("REVIEW_PRIVATE_HISTORY={} hist_leak={} ac_leak={}", b(!hist_leak && !ac_leak), hist_leak, ac_leak));
+        });
+
+        // Now visit the same URL in a normal tab: only that visit may enter normal history.
+        let normal_slot = Arc::new(AtomicU64::new(0)); let ns2 = normal_slot.clone(); let purl = private_url.clone();
+        on_main(&app, move || {
+            let nid = state::with_state(|s| s.create_tab(Some(purl), false)).unwrap_or_else(|| Err("no state".into())).unwrap_or(0);
+            ns2.store(nid, Ordering::Relaxed);
+            log_line(&format!("REVIEW_PRIVATE_NORMAL_CREATE id={}", nid));
+        });
+        let _ = wait_tab_loaded(&app, normal_slot.load(Ordering::Relaxed));
+        let nid_val = normal_slot.load(Ordering::Relaxed);
+        on_main(&app, move || {
+            let hist = state::with_state(|s| s.store.history_list(1000).unwrap_or_default()).unwrap_or_default();
+            let has = hist.iter().any(|h| h.url.contains("private-review-target"));
+            let ac = state::with_state(|s| serde_json::to_string(&s.omnibox_query("private-review-target")).unwrap_or_default()).unwrap_or_default();
+            log_line(&format!("REVIEW_PRIVATE_HISTORY_AFTER_NORMAL={} has={} ac={}", b(has && ac.contains("private-review-target")), has, ac.contains("private-review-target")));
+            let closed = state::with_state(|s| s.close_tab(nid_val)).unwrap_or_else(|| Err("no state".into()));
+            log_line(&format!("REVIEW_PRIVATE_NORMAL_CLOSE ok={}", closed.is_ok()));
         });
 
         std::thread::sleep(Duration::from_millis(450));
@@ -215,6 +241,26 @@ pub fn maybe_start(app: AppHandle) {
             let row_ok = rows.iter().any(|r| r.url.starts_with("file://") && r.pinned && r.muted && (r.zoom - 1.35).abs() < 0.01);
             let sv = state::with_state(|s| s.store.schema_version().unwrap_or(0)).unwrap_or(0);
             log_line(&format!("REVIEW_SESSION={} zoom={} pin_ok={} row_ok={} rows={} nonprivate={} schema={}", b(row_ok && rows.len() == nonprivate && sv == 2), z, pin.is_ok(), row_ok, rows.len(), nonprivate, sv));
+
+            // Category-granular clear probes (same default profile):
+            // cache-only must keep cookies; cookies-only must remove them; both must be != ALL_PROFILE.
+            let cid = sn.active.unwrap_or(0);
+            let add1 = state::with_state_extracted(|s| s.add_probe_cookie(cid, "ehone_probe", "1", "example.com", "/")).map(|r| r.is_ok()).unwrap_or(false);
+            let c1 = state::with_state_extracted(|s| s.probe_cookie_count(cid, "https://example.com/")).unwrap_or_else(|| Err("no state".into())).unwrap_or(0);
+            let cache_ok = state::with_state_extracted(|s| s.clear_browsing_data(false, false, true, false)).map(|r| r.is_ok()).unwrap_or(false);
+            let c2 = state::with_state_extracted(|s| s.probe_cookie_count(cid, "https://example.com/")).unwrap_or_else(|| Err("no state".into())).unwrap_or(0);
+            log_line(&format!("REVIEW_CLEAR_CACHE_ONLY={} add={} before={} after={}", b(add1 && c1 >= 1 && cache_ok && c2 == c1), add1, c1, c2));
+            let cookie_ok = state::with_state_extracted(|s| s.clear_browsing_data(false, false, false, true)).map(|r| r.is_ok()).unwrap_or(false);
+            let c3 = state::with_state_extracted(|s| s.probe_cookie_count(cid, "https://example.com/")).unwrap_or_else(|| Err("no state".into())).unwrap_or(1);
+            log_line(&format!("REVIEW_CLEAR_COOKIES_ONLY={} cmd={} after={}", b(cookie_ok && c3 == 0), cookie_ok, c3));
+            let add2 = state::with_state_extracted(|s| s.add_probe_cookie(cid, "ehone_probe", "2", "example.com", "/")).map(|r| r.is_ok()).unwrap_or(false);
+            let both_ok = state::with_state_extracted(|s| s.clear_browsing_data(false, false, true, true)).map(|r| r.is_ok()).unwrap_or(false);
+            let c4 = state::with_state_extracted(|s| s.probe_cookie_count(cid, "https://example.com/")).unwrap_or_else(|| Err("no state".into())).unwrap_or(1);
+            log_line(&format!("REVIEW_CLEAR_BOTH={} add={} cmd={} after={}", b(add2 && both_ok && c4 == 0), add2, both_ok, c4));
+            let add3 = state::with_state_extracted(|s| s.add_probe_cookie(cid, "ehone_probe", "3", "example.com", "/")).map(|r| r.is_ok()).unwrap_or(false);
+            let hist_only = state::with_state_extracted(|s| s.clear_browsing_data(true, true, false, false)).map(|r| r.is_ok()).unwrap_or(false);
+            let c5 = state::with_state_extracted(|s| s.probe_cookie_count(cid, "https://example.com/")).unwrap_or_else(|| Err("no state".into())).unwrap_or(0);
+            log_line(&format!("REVIEW_CLEAR_HISTORY_DOWNLOADS_ONLY={} add={} cmd={} cookie_after={}", b(add3 && hist_only && c5 >= 1), add3, hist_only, c5));
             log_line("REVIEW_AUTOTEST_DONE");
         });
     });

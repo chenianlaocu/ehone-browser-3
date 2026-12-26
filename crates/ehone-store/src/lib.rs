@@ -139,13 +139,29 @@ impl Store {
             return Err(format!("db schema {v} newer than supported {SCHEMA_VERSION}").into());
         }
         if v == 0 {
-            self.conn.execute_batch(SCHEMA_V1)?;
-            self.conn.pragma_update(None, "user_version", 1)?;
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(SCHEMA_V1)?;
+            tx.pragma_update(None, "user_version", 1)?;
+            tx.commit()?;
             v = 1;
         }
         if v == 1 {
-            self.conn.execute_batch(MIGRATION_V2)?;
-            self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            // Transactional, idempotent v1→v2: a crash after some ALTERs leaves user_version=1 and
+            // the next open adds only columns that are still missing (no duplicate-column retry).
+            let tx = self.conn.transaction()?;
+            for (col, ddl) in [
+                ("pinned", "ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"),
+                ("muted", "ALTER TABLE sessions ADD COLUMN muted INTEGER NOT NULL DEFAULT 0"),
+                ("zoom", "ALTER TABLE sessions ADD COLUMN zoom REAL NOT NULL DEFAULT 1.05"),
+            ] {
+                let has: i64 = tx.query_row(
+                    &format!("SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name='{col}'"),
+                    [], |r| r.get(0),
+                )?;
+                if has == 0 { tx.execute_batch(ddl)?; }
+            }
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.commit()?;
             v = SCHEMA_VERSION;
         }
         if v != SCHEMA_VERSION {
@@ -211,11 +227,11 @@ impl Store {
     pub fn bookmark_delete(&self, id: i64) -> Result<usize> {
         Ok(self.conn.execute("DELETE FROM bookmarks WHERE id=?1", params![id])?)
     }
-    pub fn bookmark_update(&self, id: i64, title: &str, url: &str, ts: i64) -> Result<usize> {
+    pub fn bookmark_update(&self, id: i64, title: &str, url: &str, folder: &str, ts: i64) -> Result<usize> {
         let url = url.trim();
         if url.is_empty() { return Err("bookmark url is empty".into()); }
         let t = if title.trim().is_empty() { url } else { title.trim() };
-        Ok(self.conn.execute("UPDATE bookmarks SET title=?1, url=?2, updated_at=?3 WHERE id=?4", params![t, url, ts, id])?)
+        Ok(self.conn.execute("UPDATE bookmarks SET title=?1, url=?2, folder=?3, updated_at=?4 WHERE id=?5", params![t, url, folder.trim(), ts, id])?)
     }
     pub fn bookmark_count(&self) -> Result<i64> {
         Ok(self.conn.query_row("SELECT COUNT(*) FROM bookmarks", [], |r| r.get(0))?)
@@ -387,6 +403,9 @@ mod tests {
         s.bookmark_add("Example 2", "https://example.com", "work", 200).unwrap();
         let b = s.bookmarks_list().unwrap();
         assert_eq!(b.len(), 1); assert_eq!(b[0].title, "Example 2"); assert_eq!(b[0].folder, "work");
+        assert_eq!(s.bookmark_update(id, "Changed", "https://example.com/new", "archive", 300).unwrap(), 1);
+        let b = s.bookmarks_list().unwrap();
+        assert_eq!(b[0].title, "Changed"); assert_eq!(b[0].folder, "archive"); assert_eq!(b[0].updated_at, 300);
         assert_eq!(s.bookmark_delete(id).unwrap(), 1);
         assert_eq!(s.bookmark_count().unwrap(), 0);
     }

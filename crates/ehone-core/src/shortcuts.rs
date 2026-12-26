@@ -28,13 +28,15 @@ pub fn canonical_shortcut(s: &str) -> Option<String> {
     if parts.is_empty() || parts.iter().any(|x| x.is_empty()) { return None; }
     let key_raw = parts[parts.len() - 1];
     if key_raw.is_empty() { return None; }
-    let mut ctrl = false; let mut alt = false; let mut shift = false; let mut win = false;
+    let mut ctrl = false; let mut alt = false; let mut shift = false;
     for m in &parts[..parts.len() - 1] {
         match m.to_lowercase().as_str() {
             "ctrl" | "control" | "ctl" => { if ctrl { return None; } ctrl = true; }
             "alt" => { if alt { return None; } alt = true; }
             "shift" => { if shift { return None; } shift = true; }
-            "win" | "super" | "meta" => { if win { return None; } win = true; }
+            // React keydown and WebView2 AcceleratorKeyPressed only expose Ctrl/Alt/Shift.
+            // Win/Super/Meta is rejected so a saved shortcut can never be a silent no-op.
+            "win" | "super" | "meta" => return None,
             _ => return None,
         }
     }
@@ -53,7 +55,6 @@ pub fn canonical_shortcut(s: &str) -> Option<String> {
     if ctrl { out.push("Ctrl".to_string()); }
     if alt { out.push("Alt".to_string()); }
     if shift { out.push("Shift".to_string()); }
-    if win { out.push("Win".to_string()); }
     out.push(key);
     Some(out.join("+"))
 }
@@ -165,5 +166,13 @@ mod tests {
         assert_eq!(action_for_vk(&s, 0x31, true, false, false).as_deref(), Some("tab_1"));
         assert_eq!(action_for_vk(&s, 0xBB, true, false, false).as_deref(), Some("zoom_in"));
         assert_eq!(action_for_vk(&s, 0x43, true, false, false), None);
+    }
+
+    #[test] fn win_modifier_is_rejected_not_saved_as_noop() {
+        assert_eq!(canonical_shortcut("Win+T"), None);
+        assert_eq!(canonical_shortcut("Meta+T"), None);
+        let mut v = default_shortcuts(); v["find"] = json!("Win+F");
+        let (ok, msgs) = check_shortcuts(&v);
+        assert!(!ok); assert!(msgs.iter().any(|m| m.contains("格式无效")));
     }
 }

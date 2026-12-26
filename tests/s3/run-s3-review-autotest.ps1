@@ -21,7 +21,7 @@ $env:EHONE_REVIEW_AUTOTEST_LOG = $log
 $env:EHONE_DATA_DIR = $data
 $env:EHONE_WEBVIEW2_UDF = $udf
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-$p = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden -WorkingDirectory $here
+$p = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden -WorkingDirectory $here -RedirectStandardError (Join-Path $out 's3-review-stderr.log') -RedirectStandardOutput (Join-Path $out 's3-review-stdout.log')
 Write-Host "driver: started pid=$($p.Id)"
 $deadline = (Get-Date).AddSeconds(75)
 while ((Get-Date) -lt $deadline) {
@@ -35,7 +35,7 @@ if ($raw -notmatch 'REVIEW_AUTOTEST_DONE') { $problems.Add('missing REVIEW_AUTOT
 $required = @(
   'REVIEW_PAGE_LOADED','REVIEW_NATIVE_FIND','REVIEW_ZOOM_APPLY','REVIEW_MUTE',
   'REVIEW_FIND_INSENSITIVE','REVIEW_FIND_CASE','REVIEW_FIND_STOP','REVIEW_PRIVATE_UDF',
-  'REVIEW_DUP_INHERIT','REVIEW_REOPEN_INHERIT','REVIEW_SESSION'
+  'REVIEW_DUP_INHERIT','REVIEW_REOPEN_INHERIT','REVIEW_SESSION','REVIEW_PRIVATE_HISTORY','REVIEW_PRIVATE_HISTORY_AFTER_NORMAL','REVIEW_CLEAR_CACHE_ONLY','REVIEW_CLEAR_COOKIES_ONLY','REVIEW_CLEAR_BOTH','REVIEW_CLEAR_HISTORY_DOWNLOADS_ONLY'
 )
 foreach ($k in $required) {
   if ($raw -notmatch ("(?m)^" + [regex]::Escape($k) + "=true(\s|$)")) { $problems.Add("missing or false $k") }

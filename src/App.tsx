@@ -282,7 +282,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return
+      if (e.isComposing || e.metaKey) return
       const chord = chordFromEvent(e)
       let act = actionForChord(chord, shortcuts)
       if (!act && e.ctrlKey && !e.altKey) {
@@ -417,8 +417,11 @@ export default function App() {
   const toggleBookmarkStar = () => { void run(async () => { await bookmarkToggleCurrent(); setBmVersion((v) => v + 1) }) }
   const confirmClearData = () => {
     void run(async () => {
-      await clearBrowsingData({ history: clearHistory, downloads: clearDownloads, cache: clearCache, cookies: clearCookies })
-      setClearDataOpen(false); setNotice('已清除所选浏览数据'); setBmVersion((v) => v + 1)
+      const opts = { history: clearHistory, downloads: clearDownloads, cache: clearCache, cookies: clearCookies }
+      const r = await clearBrowsingData(opts) as any
+      setClearDataOpen(false); setBmVersion((v) => v + 1)
+      if ((opts.cache || opts.cookies) && r && r.profile === false) setNotice('已清本地历史/下载；缓存/Cookie 未清（没有默认网页）')
+      else setNotice('已清除所选浏览数据')
     })
   }
   const saveBookmarkEdit = () => {
@@ -582,7 +585,7 @@ export default function App() {
             <div className="eh-modal-head"><h2>清除浏览数据</h2><button className="eh-iconbtn" aria-label="关闭清除数据" onClick={() => setClearDataOpen(false)}>×</button></div>
             <label className="eh-check-row"><input type="checkbox" data-testid="clear-history" checked={clearHistory} onChange={(e) => setClearHistory(e.target.checked)} />浏览历史</label>
             <label className="eh-check-row"><input type="checkbox" data-testid="clear-downloads" checked={clearDownloads} onChange={(e) => setClearDownloads(e.target.checked)} />下载记录</label>
-            <label className="eh-check-row"><input type="checkbox" data-testid="clear-cache" checked={clearCache} onChange={(e) => setClearCache(e.target.checked)} />缓存与站点数据</label>
+            <label className="eh-check-row"><input type="checkbox" data-testid="clear-cache" checked={clearCache} onChange={(e) => setClearCache(e.target.checked)} />缓存（Cache Storage + 磁盘缓存）</label>
             <label className="eh-check-row"><input type="checkbox" data-testid="clear-cookies" checked={clearCookies} onChange={(e) => setClearCookies(e.target.checked)} />Cookie</label>
             <p className="eh-modal-hint">Cookie 与缓存只清除默认 WebView2 配置；私密会话使用独立配置目录，退出应用时自动删除。</p>
             <div className="eh-modal-actions">

@@ -36,13 +36,14 @@ export function canonicalShortcut(input: string): string | null {
   const parts = input.split('+').map((x) => x.trim())
   if (parts.length < 1 || parts.some((x) => x.length === 0)) return null
   const keyRaw = parts[parts.length - 1]
-  let ctrl = false, alt = false, shift = false, win = false
+  let ctrl = false, alt = false, shift = false
   for (const m of parts.slice(0, -1)) {
     const low = m.toLowerCase()
     if (low === 'ctrl' || low === 'control' || low === 'ctl') { if (ctrl) return null; ctrl = true }
     else if (low === 'alt') { if (alt) return null; alt = true }
     else if (low === 'shift') { if (shift) return null; shift = true }
-    else if (low === 'win' || low === 'super' || low === 'meta') { if (win) return null; win = true }
+    // keydown/accelerator only expose Ctrl/Alt/Shift: reject Win/Super/Meta instead of saving a no-op.
+    else if (low === 'win' || low === 'super' || low === 'meta') return null
     else return null
   }
   let key: string
@@ -62,7 +63,6 @@ export function canonicalShortcut(input: string): string | null {
   if (ctrl) out.push('Ctrl')
   if (alt) out.push('Alt')
   if (shift) out.push('Shift')
-  if (win) out.push('Win')
   out.push(key)
   return out.join('+')
 }

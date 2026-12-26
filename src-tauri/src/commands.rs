@@ -104,12 +104,11 @@ pub fn bookmark_delete(id: i64) -> Result<usize, String> {
 pub fn bookmark_update(id: i64, title: String, url: String, folder: Option<String>) -> Result<usize, String> {
     let r = state::with_state(|s| {
         let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        let r = s.store.bookmark_update(id, &title, &url, ts).map_err(|e| e.to_string());
+        let r = s.store.bookmark_update(id, &title, &url, folder.as_deref().unwrap_or(""), ts).map_err(|e| e.to_string());
         if r.is_ok() { s.refresh_autocomplete(); }
         r
     }).unwrap_or_else(|| Err("state not initialised".into()));
     if r.is_ok() { state::emit_bookmarks_changed(); }
-    let _ = folder;
     r
 }
 
@@ -248,7 +247,7 @@ pub fn set_findbar_visible(visible: bool) -> bool {
 }
 #[tauri::command]
 pub fn clear_browsing_data(history: Option<bool>, downloads: Option<bool>, cache: Option<bool>, cookies: Option<bool>) -> Result<serde_json::Value, String> {
-    state::with_state(|s| s.clear_browsing_data(history.unwrap_or(false), downloads.unwrap_or(false), cache.unwrap_or(false), cookies.unwrap_or(false))).unwrap_or_else(|| Err("state not initialised".into()))
+    state::with_state_extracted(|s| s.clear_browsing_data(history.unwrap_or(false), downloads.unwrap_or(false), cache.unwrap_or(false), cookies.unwrap_or(false))).unwrap_or_else(|| Err("state not initialised".into()))
 }
 #[tauri::command]
 pub fn open_devtools() -> Result<(), String> {

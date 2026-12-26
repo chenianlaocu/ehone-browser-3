@@ -149,8 +149,9 @@ pub fn drain_deferred() {
                         let created = if private_ { st.engine.new_private_tab(id) } else { st.engine.new_tab(id) };
                         if let Err(e) = created { eprintln!("deferred new_tab: {e}"); }
                         else {
-                            let _ = st.engine.set_zoom(id, zoom);
-                            let _ = st.engine.set_muted(id, muted);
+                            // If the engine rejects these attributes, undo the optimistic UI state.
+                            if st.engine.set_zoom(id, zoom).is_err() { st.tabs[i].zoom = default_zoom_from_settings(&st.settings); }
+                            if st.engine.set_muted(id, muted).is_err() { st.tabs[i].muted = false; }
                             if st.active == Some(id) && !st.content_hidden { st.engine.set_active(Some(id)); }
                             let _ = st.engine.navigate(id, &url);
                             st.tabs[i].loading = true;
@@ -302,8 +303,8 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
         }
         for t in tabs.iter_mut() { if t.kind == TabKind::Web {
             if engine.new_tab(t.id).is_ok() {
-                let _ = engine.set_zoom(t.id, t.zoom);
-                let _ = engine.set_muted(t.id, t.muted);
+                if engine.set_zoom(t.id, t.zoom).is_err() { t.zoom = fallback_zoom; }
+                if engine.set_muted(t.id, t.muted).is_err() { t.muted = false; }
                 let _ = engine.navigate(t.id, &t.url);
                 t.loading = true;
             }
@@ -426,7 +427,8 @@ impl AppState {
             TabEvent::LoadingStarted => self.tabs[i].loading = true,
             TabEvent::LoadingCompleted(ok) => {
                 self.tabs[i].loading = false;
-                if ok && self.tabs[i].kind == TabKind::Web {
+                // Private tabs never leak visits/titles into normal history or the autocomplete index.
+                if ok && self.tabs[i].kind == TabKind::Web && !self.tabs[i].private_ {
                     let url = self.tabs[i].url.clone();
                     let title = self.tabs[i].title.clone();
                     if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://") {
@@ -647,11 +649,11 @@ impl AppState {
         if downloads { cleared_downloads = self.store.downloads_clear().map_err(|e| e.to_string())?; }
         let mut profile_cleared = false;
         if cache || cookies {
-            profile_cleared = self.engine.clear_browsing_data()?;
+            profile_cleared = self.engine.clear_browsing_data(cache, cookies)?;
         }
         if history || downloads { self.refresh_autocomplete(); }
         emit_event("data://cleared", json!({"history": history, "downloads": downloads, "cache": cache, "cookies": cookies}));
-        Ok(json!({"history": cleared_history, "downloads": cleared_downloads, "profile": profile_cleared}))
+        Ok(json!({"history": cleared_history, "downloads": cleared_downloads, "profile": profile_cleared, "categories": {"cache": cache, "cookies": cookies}}))
     }
 
     pub fn open_devtools(&mut self) -> Result<(), String> {
@@ -665,6 +667,13 @@ impl AppState {
 
     pub fn engine_muted(&self, id: u64) -> Option<bool> {
         self.engine.is_muted(id)
+    }
+
+    pub fn add_probe_cookie(&self, id: u64, name: &str, value: &str, domain: &str, path: &str) -> Result<(), String> {
+        self.engine.add_probe_cookie(id, name, value, domain, path)
+    }
+    pub fn probe_cookie_count(&self, id: u64, uri: &str) -> Result<usize, String> {
+        self.engine.probe_cookie_count(id, uri)
     }
 
     /// Real controller zoom factor read back from WebView2, used by integration verification.
@@ -777,6 +786,19 @@ pub fn with_state<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
     let out = STATE.with(|c| match c.try_borrow_mut() {
         Ok(mut guard) => guard.as_mut().map(f),
         Err(_) => None,
+    });
+    pump_and_emit();
+    out
+}
+
+/// For operations that call WebView2 APIs which pump the Windows message loop (ClearBrowsingData,
+/// cookie probes): take the state out so re-entrant snapshot() cannot hit an already-borrowed RefCell.
+pub fn with_state_extracted<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
+    let st = STATE.with(|c| c.borrow_mut().take());
+    let out = st.map(|mut st| {
+        let r = f(&mut st);
+        STATE.with(|c| *c.borrow_mut() = Some(st));
+        r
     });
     pump_and_emit();
     out

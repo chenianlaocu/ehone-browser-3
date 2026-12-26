@@ -141,3 +141,57 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - `Find` 需要 Runtime 支持 `ICoreWebView2_28` / `Environment15`（本机 Runtime 159.0.4402.78 支持）；旧 Runtime 会显示明确 error，无 fallback 查找。
 - `bookmark_update` 的 folder 参数仍忽略（签名保留）；`clear_browsing_data` 在全部 tab 为 private 时只能清 SQLite history/downloads，profile cache/cookies 返回 false，不假称已清。
 - 新增 `webview2-com` 直接依赖（src-tauri）以调用 main controller `MoveFocus`；仍只使用 Tauri 2 + WebView2 + Rust + React/TS + SQLite。
+
+## 2026-12-26 追加：`c6aacbb` 验收意见整改（两项 P1）
+
+依据 `ehone-s3-acceptance-c6aacbb.md` 的结论“暂不签收”，先修两项阻塞缺陷并补可复核证据。
+
+### P1 — 私密标签写普通历史（已修）
+
+- 根因确认：`state.rs::apply_event` 的 `TabEvent::LoadingCompleted(ok)` 只判 `kind == TabKind::Web`，没有 `!private_`，因此 `history_record` + `refresh_autocomplete` 被调用。
+- 修：`if ok && kind == Web && !self.tabs[i].private_` 才写；重定向/标题/URL 路径都汇于同一 `LoadingCompleted` 分支，不会间接记录。selftest_review 现在用独立 `private-review-target.html`（与普通测试页不同 URL）并在 private 加载后直接查 `store.history_list(1000)` 与 `omnibox_query("private-review-target")`：
+  - `REVIEW_PRIVATE_HISTORY=true hist_leak=false ac_leak=false`（私密后普通历史、历史 visits、自动补全均无此 URL）；
+  - `REVIEW_PRIVATE_HISTORY_AFTER_NORMAL=true has=true ac=true`（随后在普通标签访问同 URL 才出现）；
+  - `REVIEW_PRIVATE_NORMAL_CLOSE ok=true`；session 仍 nonprivate=2 rows=2 / 私密不在 rows。
+- 该记录已写进 `tests/s3/run-s3-review-autotest.ps1` 必验清单。
+
+### P1 — 只清缓存或 Cookie 却 ClearBrowsingDataAll（已修）
+
+- 根因确认：state 用 `cache || cookies` 一个布尔调用 `engine.clear_browsing_data()`，engine 固定 `ICoreWebView2Profile2::ClearBrowsingDataAll`。
+- 修：engine 新增 `browsing_data_kinds(cache,cookies)`：
+  - 仅缓存 → `COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE | DISK_CACHE`（16|256），**不包含 COOKIES/ALL_PROFILE**；
+  - 仅 Cookie → `COOKIES`（64）；
+  - 两者都选 → 三者并集；都不选 → 0（不调用）。
+  - `clear_browsing_data(cache,cookies)` 改为 `ICoreWebView2Profile2::ClearBrowsingData(kinds,&handler)`，不再 `ClearBrowsingDataAll`。UI label 改为「缓存（Cache Storage + 磁盘缓存）」并显示“无默认网页未清 cache/cookie”提示。
+- 同时修了首版实现从 Tauri command 经 `state::with_state` 持 RefCell 调用异步 pump 导致 `state.rs:204 RefCell already mutably borrowed` 的 panic：新增 `state::with_state_extracted`（先 take state、完成后放回），`commands::clear_browsing_data` 改用它；selftest 的 cookie/clear 探针也走它。
+- 真实 integration（selftest_review，同一 profile cookie 探针）：
+  - `REVIEW_CLEAR_CACHE_ONLY=true add=true before=1 after=1`（仅缓存后 cookie 数保持 1）
+  - `REVIEW_CLEAR_COOKIES_ONLY=true cmd=true after=0`
+  - `REVIEW_CLEAR_BOTH=true add=true cmd=true after=0`
+  - `REVIEW_CLEAR_HISTORY_DOWNLOADS_ONLY=true add=true cmd=true cookie_after=1`
+  - `cargo test -p ehone-engine` 新增 `browsing_data_kinds_are_selected_not_all_profile`（断言 Cache 不包含 COOKIES，Cookie 完全等 64，both 并集，绝不 ALL_PROFILE）通过。
+- 注：唯一“未选类别保留”的直接读回是 Cookie；cache 未做磁盘前后字节测量，但 bitmask 明确不含 COOKIES；两个类别都由同一 kind 断言。
+
+### 验收意见其它项（本轮顺带收紧）
+
+- Win/Super/Meta 修饰键：Rust `canonical_shortcut` 与 TS `canonicalShortcut` 均直接拒绝（`Win+T`→None；check_shortcuts 报“格式无效”），不再可保存成无效快捷键；React `keydown` 遇 metaKey 忽略，WebView2 `AcceleratorKeyPressed` 测到 Win 键时不再下发 Accelerator（新增 Rust 单测 `win_modifier_is_rejected_not_saved_as_noop`）。
+- COM 字符串：`pwstr_to_string` 复制后 `CoTaskMemFree(Some(p...))` 释放 WebView2 分配的 PWSTR（Title/URL/Link/Source/Selection 等共用）；不再泄漏。
+- 旧 Runtime：`ICoreWebView2_11` 的 `add_ContextMenuRequested` 改为 `if let Ok(w11) = webview.cast::<ICoreWebView2_11>() {...}`，缺失不再 `?` 阻断新 tab 创建；Find 仍必须 `ICoreWebView2_28`，缺失 `findNative=false` 报错。最低 Runtime 仍无硬编码；本机 159.0.4402.78。
+- `bookmark_update(folder)`：store 现在 `UPDATE bookmarks SET title,url,folder,updated_at`，commands 传 folder，store 单测扩展断言 folder=archive；`bookmark_update` folder 不再丢弃。
+- v1→v2 migration：`migrate()` v0→v1 与 v1→v2 均 `transaction()`；v2 用 `pragma_table_info` 逐个检查 `pinned/muted/zoom` 是否已存在再加列（崩溃后重试幂等），最后同一事务写 `user_version=2`；单测 `v1_database_migrates_and_keeps_session` 通过。
+- `drain_deferred` / 启动恢复：`set_zoom` 或 `set_muted` 返回 Err 时回退 TabRec（zoom=默认、muted=false），不放任状态说已应用；非阻塞。
+- 未做（明确边界）：**自定义 Link/Image/Edit/Page 网页右键菜单仍未做**（保留 WebView2 原生菜单）；**跨进程重启验收**（第一次启动写 session→关进程→第二次启动对照 controller readback）仍未新增，现有 review 只同一进程 SQLite+当前 controller 读回（`REVIEW_SESSION` / `REVIEW_DUP_INHERIT` / `REVIEW_REOPEN_INHERIT`）。
+
+### 本轮验证（最终代码）
+
+- `npm run verify` → TypeScript + ESLint OK，4 files **46 passed**（新增 Win 断言仍在 lib-review 内）。
+- `cargo test --workspace` → ehone-browser-3 bin 1、ehone-core **34**、ehone-engine **1**、ehone-store 5、legacy_import 6，全过。
+- `tests/s3/run-s3-review-autotest.ps1` → `driver: S3 REVIEW ALL PASS elapsed=55764ms`；日志含：
+  `REVIEW_PRIVATE_HISTORY=true hist_leak=false ac_leak=false`、
+  `REVIEW_PRIVATE_HISTORY_AFTER_NORMAL=true has=true ac=true`、
+  `REVIEW_CLEAR_CACHE_ONLY=true add=true before=1 after=1`、
+  `REVIEW_CLEAR_COOKIES_ONLY=true cmd=true after=0`、
+  `REVIEW_CLEAR_BOTH=true add=true cmd=true after=0`、
+  `REVIEW_CLEAR_HISTORY_DOWNLOADS_ONLY=true add=true cmd=true cookie_after=1`。
+- 回归：S3 `ALL PASS required AC=true elapsed=4353ms`；S1 `ALL PASS ... elapsed=15125ms`；S2 phase1/phase2 `ALL PASS`。
+- 新构建 `npm run build` 生成 `dist/assets/index-BfTsCe4V.js` 等（前端本轮只改提示文案/拒绝 Win，无 bundle 语义变化）。
