@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import {
   internalSnapshot, historyClear, historyDelete, bookmarkDelete, bookmarkUpdate, bookmarkImportItems, openInternal,
-  restartIntro, settingsSetPatch, shortcutsCheck, permissionReset, downloadAction,
+  restartIntro, settingsSetPatch, shortcutsCheck, permissionReset, downloadAction, downloadRetry, downloadOpen, bookmarkDedupe, bookmarkReorder,
 } from '../ipc/commands'
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFS, chordFromEvent, isReservedChord, normalizeShortcuts } from '../lib/shortcuts'
 import { decisionLabel, permissionLabel } from '../lib/permissions'
@@ -105,6 +105,7 @@ export function InternalPage({ page }: { page: string }) {
         <label className="eh-form-row"><span className="lbl">搜索模板</span><input className="eh-input" data-testid="set-search-template" defaultValue={st.search_template_custom ?? ''} placeholder="留空使用内置；例如 https://example.com/?q={}" onBlur={(e) => void save({ search_template_custom: e.target.value })} /></label>
         <div className="eh-form-row"><span className="lbl">恢复默认</span><button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="search-template-reset" onClick={() => void save({ search_template_custom: '' })}>清空自定义模板</button></div>
         <label className="eh-form-row"><span className="lbl">默认缩放</span><input className="eh-input" data-testid="set-default-zoom" type="number" step="0.05" defaultValue={st.default_zoom ?? 1.05} onBlur={(e) => void save({ default_zoom: Number(e.target.value) })} /></label>
+        <label className="eh-form-row"><span className="lbl">下载位置</span><input className="eh-input" data-testid="set-download-dir" defaultValue={st.download_dir ?? ''} placeholder="留空使用默认下载目录" onBlur={(e) => void save({ download_dir: e.target.value })} /></label>
         <div className="eh-form-row"><span className="lbl">站点权限</span><button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="open-permissions-page" onClick={() => void openInternal('permissions')}>打开站点权限中心</button></div>
       </div>
       <div className="eh-card"><h2>主题与外观</h2>
@@ -175,6 +176,7 @@ export function InternalPage({ page }: { page: string }) {
     const items: any[] = data.items ?? []
     const folders = Array.from(new Set(items.map((b) => String(b.folder ?? '')).filter(Boolean)))
     const visible = bookmarkFolder === 'all' ? items : items.filter((b) => String(b.folder ?? '') === bookmarkFolder)
+    const saveBookmarkOrder = async (ids: number[]) => { await bookmarkReorder(ids); await load() }
     const saveEdit = async () => {
       if (!editingBookmark) return
       const title = String(editingBookmark.title ?? '').trim(), url = String(editingBookmark.url ?? '').trim()
@@ -184,13 +186,14 @@ export function InternalPage({ page }: { page: string }) {
     return <div className="eh-internal" data-testid="internal-bookmarks">
       <h1>收藏 <small>{visible.length}/{items.length} 条</small></h1>
       <div className="eh-bookmark-tools">
+        <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="bookmark-dedupe" onClick={async () => { const n = await bookmarkDedupe(); setFormMsg(`已清理 ${n} 条重复收藏`); await load() }}>清理重复</button>
         <label>文件夹 <select data-testid="bookmark-folder-filter" className="eh-input" value={bookmarkFolder} onChange={(e) => setBookmarkFolder(e.target.value)}><option value="all">全部</option>{folders.map((f) => <option key={f} value={f}>{f}</option>)}</select></label>
         <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="bookmark-export-html" onClick={() => downloadBookmarkFile(items)}>导出 HTML</button>
         <label className="eh-btn eh-btn-secondary eh-btn-mini">导入 HTML<input type="file" accept=".html,.htm" data-testid="bookmark-import-file" style={{ display: 'none' }} onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const rows = parseNetscapeBookmarks(await f.text()); const n = await bookmarkImportItems(rows); setFormMsg(`已导入 ${n} 条`); await load(); e.target.value = '' }} /></label>
       </div>
       {formMsg && <div className="eh-shortcut-msg" data-testid="bookmark-import-msg" role="status">{formMsg}</div>}
-      <div className="eh-list">{visible.map((b) => (
-        <div className="eh-row" key={b.id}>
+      <div className="eh-list">{visible.map((b, idx) => (
+        <div className="eh-row" key={b.id} draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', String(idx))} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const from = Number(e.dataTransfer.getData('text/plain')); const next = [...visible]; if (from >= 0 && from < next.length) { const [m] = next.splice(from, 1); next.splice(idx, 0, m); setFormMsg('排序已应用（本地）'); void saveBookmarkOrder(next.map((x) => x.id)) } }}>
           <div className="eh-row-main"><div className="t">{b.title} <small>{b.folder || ''}</small></div><div className="m">{b.url}</div></div>
           <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`bookmark-edit-${b.id}`} onClick={() => { setFormMsg(''); setEditingBookmark({ ...b }) }}>编辑</button>
           <button className="eh-btn eh-btn-danger eh-btn-mini" onClick={async () => { await bookmarkDelete(b.id); await load() }}>删除</button>
@@ -229,6 +232,9 @@ export function InternalPage({ page }: { page: string }) {
           <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`download-pause-${d.id}`} onClick={async () => { await downloadAction(String(d.id), 'pause'); await load() }}>暂停</button>
           <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`download-resume-${d.id}`} onClick={async () => { await downloadAction(String(d.id), 'resume'); await load() }}>继续</button>
           <button className="eh-btn eh-btn-danger eh-btn-mini" data-testid={`download-cancel-${d.id}`} onClick={async () => { await downloadAction(String(d.id), 'cancel'); await load() }}>取消</button>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`download-retry-${d.id}`} onClick={async () => { await downloadRetry(String(d.id)); await load() }}>重试</button>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`download-open-${d.id}`} onClick={async () => { await downloadOpen(String(d.id)); }}>打开</button>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`download-folder-${d.id}`} onClick={async () => { await downloadOpen(String(d.id), true); }}>所在目录</button>
         </div>
       })}
         {items.length === 0 && <div className="eh-empty">暂无下载记录</div>}</div>

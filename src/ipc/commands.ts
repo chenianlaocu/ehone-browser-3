@@ -78,3 +78,12 @@ export const tabsSetGroup = (id: number, name: string, color: string) => invoke<
 export const tabsClearGroup = (id: number) => invoke<void>('tabs_clear_group', { id })
 
 export const printPage = () => invoke<void>('print_page')
+
+export const downloadRetry = (id: string) => invoke<void>('download_retry', { id })
+export const downloadOpen = (id: string, reveal = false) => invoke<void>('download_open', { id, reveal })
+
+export const savePdf = () => invoke<string>('save_pdf')
+
+export const bookmarkDedupe = () => invoke<number>('bookmark_dedupe')
+
+export const bookmarkReorder = (ids: number[]) => invoke<void>('bookmark_reorder', { ids })

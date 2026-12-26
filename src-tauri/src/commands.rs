@@ -338,3 +338,31 @@ pub fn tabs_clear_group(id: u64) -> Result<(), String> {
 pub fn print_page() -> Result<(), String> {
     state::with_state(|s| s.print_page()).unwrap_or_else(|| Err("state not initialised".into()))
 }
+
+
+#[tauri::command]
+pub fn download_retry(id: String) -> Result<(), String> {
+    state::with_state(|s| s.download_retry(&id)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn download_open(id: String, reveal: bool) -> Result<(), String> {
+    state::with_state(|s| s.download_open(&id, reveal)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+
+#[tauri::command]
+pub fn save_pdf() -> Result<String, String> {
+    state::with_state(|s| s.save_pdf()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+
+#[tauri::command]
+pub fn bookmark_dedupe() -> Result<usize, String> {
+    state::with_state(|s| s.dedupe_bookmarks()).unwrap_or_else(|| Err("state not initialised".into()))
+}
+
+
+#[tauri::command]
+pub fn bookmark_reorder(ids: Vec<i64>) -> Result<(), String> {
+    state::with_state(|s| s.reorder_bookmarks(&ids)).unwrap_or_else(|| Err("state not initialised".into()))
+}

@@ -288,6 +288,7 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     for p in store.site_permissions_list().unwrap_or_default() {
         engine.set_permission_decision(&p.origin, &p.feature, &p.decision);
     }
+    engine.set_download_dir(settings.get("download_dir").and_then(|v| v.as_str()).unwrap_or(""));
 
     let crashed_last_run = store.meta_get("runtime_clean").ok().flatten().as_deref() == Some("0");
     let _ = store.meta_set("runtime_clean", "0");
@@ -621,7 +622,7 @@ impl AppState {
     }
     pub fn bookmark_bar_items(&self, limit: usize) -> Vec<Value> {
         let mut v = self.store.bookmarks_list().unwrap_or_default();
-        v.truncate(limit.min(60));
+        v.truncate(limit.min(200));
         v.into_iter().filter_map(|b| serde_json::to_value(b).ok()).collect()
     }
     pub fn toggle_bookmark_current(&mut self) -> Result<bool, String> {
@@ -702,6 +703,20 @@ impl AppState {
         Ok(())
     }
 
+    pub fn download_retry(&mut self, id: &str) -> Result<(), String> {
+        let url = self.store.downloads_list().unwrap_or_default().into_iter().find(|d| d.id == id).map(|d| d.url).unwrap_or_default();
+        if url.is_empty() { return Err("找不到下载链接".into()); }
+        self.create_tab(Some(url), false)?;
+        Ok(())
+    }
+    pub fn download_open(&self, id: &str, reveal: bool) -> Result<(), String> {
+        let path = self.store.downloads_list().unwrap_or_default().into_iter().find(|d| d.id == id).map(|d| d.path).unwrap_or_default();
+        if path.is_empty() || !std::path::Path::new(&path).exists() { return Err("下载文件不存在".into()); }
+        if reveal { let parent = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); std::process::Command::new("explorer").arg(parent).spawn().map_err(|e| e.to_string())?; }
+        else { std::process::Command::new("explorer").arg(&path).spawn().map_err(|e| e.to_string())?; }
+        Ok(())
+    }
+
     pub fn download_action(&mut self, id: &str, action: &str) -> Result<Value, String> {
         self.engine.download_action(id, action)?;
         Ok(json!({"id": id, "action": action}))
@@ -729,6 +744,16 @@ impl AppState {
     pub fn print_page(&mut self) -> Result<(), String> {
         let id = self.active_web_id()?;
         self.engine.print_page(id)
+    }
+
+    pub fn save_pdf(&mut self) -> Result<String, String> {
+        let id = self.active_web_id()?;
+        let dir = self.settings.get("download_dir").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Downloads")).unwrap_or_else(|_| std::env::temp_dir()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join(format!("ehone-page-{}.pdf", now_unix()));
+        self.engine.print_to_pdf(id, &path.to_string_lossy())?;
+        Ok(path.to_string_lossy().to_string())
     }
 
     pub fn clipboard_write(&self, text: &str) -> Result<(), String> {
@@ -840,6 +865,20 @@ impl AppState {
 
     pub fn omnibox_query(&self, text: &str) -> Vec<AcEntry> { self.autocomplete.search(text) }
 
+    pub fn reorder_bookmarks(&mut self, ids: &[i64]) -> Result<(), String> {
+        self.store.bookmark_set_sort_order(ids).map_err(|e| e.to_string())?;
+        emit_event("bookmarks://changed", json!({})); Ok(())
+    }
+
+    pub fn dedupe_bookmarks(&mut self) -> Result<usize, String> {
+        let list = self.store.bookmarks_list().unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        let mut n = 0usize;
+        for b in list { if !seen.insert(b.url.clone()) { let _ = self.store.bookmark_delete(b.id); n += 1; } }
+        if n > 0 { self.refresh_autocomplete(); emit_event("bookmarks://changed", json!({"deduped": n})); }
+        Ok(n)
+    }
+
     pub fn import_bookmarks(&mut self, items: &[Value]) -> Result<usize, String> {
         let mut n = 0usize;
         for it in items {
@@ -881,6 +920,7 @@ impl AppState {
             if let Err(e) = self.store.settings_replace_all(o) { return Err(format!("settings write failed: {e}")); }
         }
         self.settings = newv.clone();
+        self.engine.set_download_dir(self.settings.get("download_dir").and_then(|v| v.as_str()).unwrap_or(""));
         self.engine.set_content_top((self.effective_top_css() * self.scale).round() as i32);
         self.engine.resize();
         Ok(newv)

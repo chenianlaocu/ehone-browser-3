@@ -8,7 +8,7 @@ import {
   zoomStep, zoomReset, bookmarkBarItems, bookmarkToggleCurrent, bookmarkDelete, bookmarkUpdate,
   shortcutsEffective, windowToggleFullscreen, settingsSetPatch, setContentHidden, introApply, searchEngines,
   findStart, findNext, findPrev, findStop, setFindbarVisible, clearBrowsingData, openDevtools,
-  clipboardWrite, themeResolved, focusShell, permissionList, permissionSet, permissionReset, ackCrashRecovery, printPage,
+  clipboardWrite, themeResolved, focusShell, permissionList, permissionSet, permissionReset, ackCrashRecovery, printPage, savePdf,
 } from './ipc/commands'
 import { NewTabPage } from './pages/NewTab'
 import { InternalPage } from './pages/InternalPage'
@@ -103,6 +103,7 @@ export default function App() {
   const [clearCache, setClearCache] = useState(true)
   const [clearCookies, setClearCookies] = useState(true)
   const [bookmarkEdit, setBookmarkEdit] = useState<BookmarkItem | null>(null)
+  const [bmOverflow, setBmOverflow] = useState(false)
   const [siteInfoOpen, setSiteInfoOpen] = useState(false)
   const [sitePermissions, setSitePermissions] = useState<any[]>([])
   const [webCtx, setWebCtx] = useState<any | null>(null)
@@ -222,7 +223,7 @@ export default function App() {
 
   const refreshBookmarks = useCallback(async () => {
     if (!showBookmarkBar) { setBm([]); return }
-    try { const x = await bookmarkBarItems(60); setBm(Array.isArray(x) ? x : []) } catch { setBm([]) }
+    try { const x = await bookmarkBarItems(200); setBm(Array.isArray(x) ? x : []) } catch { setBm([]) }
   }, [showBookmarkBar])
 
   useEffect(() => { void refreshBookmarks() }, [refreshBookmarks, snap?.tabs.length, bmVersion])
@@ -446,7 +447,7 @@ export default function App() {
       else if (it.id === 'mute') void run(() => tabsToggleMute(c.tabId!))
       else if (it.id === 'duplicate') void run(() => tabsDuplicate(c.tabId!))
       else if (it.id === 'close_others') void run(() => tabsCloseOthers(c.tabId!))
-      else if (it.id === 'group_add') { const name = window.prompt('标签组名称', '标签组'); if (name) void run(() => tabsSetGroup(c.tabId!, name, '#1565c0')) }
+      else if (it.id === 'group_add') { const cur = tabs.find((t) => t.id === c.tabId)?.groupName || '标签组'; const name = window.prompt('标签组名称（留空取消）', cur); if (name) { const color = window.prompt('标签组颜色（CSS 颜色）', tabs.find((t) => t.id === c.tabId)?.groupColor || '#1565c0') || '#1565c0'; void run(() => tabsSetGroup(c.tabId!, name, color)) } }
       else if (it.id === 'group_remove') void run(() => tabsClearGroup(c.tabId!))
       else if (it.id === 'reopen') void run(() => tabsReopenClosed())
       return
@@ -508,12 +509,13 @@ export default function App() {
     else if (act === 'forward' && active) void run(() => navForward(active.id))
     else if (act === 'reload' && active) void run(() => navReload(active.id))
     else if (act === 'print') void run(() => printPage())
+    else if (act === 'save_pdf') void run(async () => { const p = await savePdf(); setNotice('已保存 PDF：' + p) })
   }
   const webCtxItems = webCtx ? (webCtx.kind === 'link'
     ? [['open_new', '在新标签页中打开'], ['copy_link', '复制链接地址'], ...(webCtx.selection ? [['search_text', '搜索选中文字']] : [])]
     : webCtx.kind === 'image' ? [['copy_image', '复制图片地址'], ['open_image', '在新标签页中打开图片']]
     : webCtx.kind === 'selection' ? [['copy_text', '复制文字'], ['search_text', '搜索选中文字']]
-    : [['back', '后退'], ['forward', '前进'], ['reload', '重新加载'], ['print', '打印…']]) : []
+    : [['back', '后退'], ['forward', '前进'], ['reload', '重新加载'], ['print', '打印…'], ['save_pdf', '保存为 PDF']]) : []
   const tabQuery = tabSearchText.trim().toLowerCase()
   const filteredTabs = tabs.filter((t) => `${t.title} ${t.url} ${t.page ?? ''}`.toLowerCase().includes(tabQuery))
 
@@ -601,12 +603,14 @@ export default function App() {
 
       {showBookmarkBar && (
         <div className="eh-bookmarkbar" data-testid="bookmark-bar" role="toolbar" aria-label="收藏栏">
-          {bm.slice(0, 60).map((b, i) => (
+          {bm.slice(0, 30).map((b, i) => (
             <button key={b.id ?? i} className="eh-bm-item" title={b.url} onClick={() => void run(() => omniboxCommit(b.url))} onContextMenu={(e) => openBookmarkCtx(e, b)}>
               <span className="eh-bm-ico">★</span><span className="eh-bm-title">{b.title || b.url}</span>
             </button>
           ))}
+          {bm.length > 30 && <button className="eh-bm-item eh-bm-more" data-testid="bookmark-overflow-btn" title="更多收藏" onClick={() => setBmOverflow((x) => !x)}>» {bm.length - 30}</button>}
           {bm.length === 0 && <span className="eh-bm-empty">暂无收藏</span>}
+          {bmOverflow && bm.length > 30 && <div className="eh-bm-overflow" data-testid="bookmark-overflow-panel">{bm.slice(30).map((b, i) => <button key={b.id ?? i} className="eh-bm-item" onClick={() => { setBmOverflow(false); void run(() => omniboxCommit(b.url)) }}>{b.title || b.url}</button>)}</div>}
         </div>
       )}
 

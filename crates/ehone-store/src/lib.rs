@@ -245,6 +245,11 @@ impl Store {
     pub fn bookmark_delete(&self, id: i64) -> Result<usize> {
         Ok(self.conn.execute("DELETE FROM bookmarks WHERE id=?1", params![id])?)
     }
+    pub fn bookmark_set_sort_order(&self, ids: &[i64]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for (i, id) in ids.iter().enumerate() { tx.execute("UPDATE bookmarks SET sort_order=?1 WHERE id=?2", params![i as i64, id])?; }
+        tx.commit()?; Ok(())
+    }
     pub fn bookmark_update(&self, id: i64, title: &str, url: &str, folder: &str, ts: i64) -> Result<usize> {
         let url = url.trim();
         if url.is_empty() { return Err("bookmark url is empty".into()); }

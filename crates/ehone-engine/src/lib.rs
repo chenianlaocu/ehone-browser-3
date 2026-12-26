@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -15,7 +15,7 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, ContextMenuRequestedEventHandler,
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
-    BytesReceivedChangedEventHandler, DownloadStartingEventHandler, FindStartCompletedHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler, PermissionRequestedEventHandler, StateChangedEventHandler,
+    BytesReceivedChangedEventHandler, DownloadStartingEventHandler, FindStartCompletedHandler, PrintToPdfCompletedHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler, PermissionRequestedEventHandler, StateChangedEventHandler,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler, SourceChangedEventHandler,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
@@ -77,6 +77,7 @@ pub struct Engine {
     sink: Rc<RefCell<EventSink>>,
     permission_decisions: Rc<RefCell<HashMap<String, String>>>,
     downloads: Rc<RefCell<HashMap<String, ICoreWebView2DownloadOperation>>>,
+    download_dir: Rc<RefCell<String>>,
     top: i32,
 }
 
@@ -332,6 +333,7 @@ impl Engine {
             sink: Rc::new(RefCell::new(sink)),
             permission_decisions: Rc::new(RefCell::new(HashMap::new())),
             downloads: Rc::new(RefCell::new(HashMap::new())),
+            download_dir: Rc::new(RefCell::new(String::new())),
             top: content_top,
         };
         eng.apply_layout();
@@ -354,6 +356,8 @@ impl Engine {
     pub fn private_udf(&self) -> Option<String> {
         self.private_dir.as_ref().map(|p| p.to_string_lossy().to_string())
     }
+
+    pub fn set_download_dir(&self, dir: &str) { *self.download_dir.borrow_mut() = dir.trim().to_string(); }
 
     pub fn download_action(&self, id: &str, action: &str) -> Result<(), String> {
         let op = self.downloads.borrow().get(id).cloned().ok_or_else(|| format!("download {id} not found"))?;
@@ -604,13 +608,23 @@ impl Engine {
         // progress state come from the real download instead of a fake UI counter.
         let sink_dl = self.sink.clone();
         let dl_map = self.downloads.clone();
+        let dl_dir = self.download_dir.clone();
         if let Ok(w4) = webview.cast::<ICoreWebView2_4>() {
             let mut token = 0i64;
             let _ = unsafe { w4.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(move |_s, args| {
                 if let Some(a) = args {
                     if let Ok(op) = unsafe { a.DownloadOperation() } {
                         let did = format!("dl-{}", now_millis());
-                        let (state, received, total, url, path) = read_download(&op);
+                        let (mut state, mut received, mut total, url, mut path) = read_download(&op);
+                        let dd = dl_dir.borrow().clone();
+                        if !dd.is_empty() {
+                            if let Some(fname) = Path::new(&path).file_name() {
+                                let dest = Path::new(&dd).join(fname);
+                                let w = wide(&dest.to_string_lossy());
+                                let _ = unsafe { a.SetResultFilePath(PCWSTR(w.as_ptr())) };
+                                path = dest.to_string_lossy().to_string();
+                            }
+                        }
                         let op_for_br = op.clone(); let sink_br = sink_dl.clone(); let id_br = did.clone();
                         let mut t1 = 0i64;
                         let _ = unsafe { op.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |_s, _a| {
@@ -813,6 +827,20 @@ impl Engine {
         let t = self.tabs.get(&id).ok_or_else(|| format!("no tab {id}"))?;
         let w16 = t.webview.cast::<ICoreWebView2_16>().map_err(|_| "当前 WebView2 Runtime 不支持打印 UI".to_string())?;
         unsafe { w16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }.map_err(e2s)
+    }
+
+    pub fn print_to_pdf(&self, id: u64, path: &str) -> Result<(), String> {
+        let t = self.tabs.get(&id).ok_or_else(|| format!("no tab {id}"))?;
+        let w7 = t.webview.cast::<ICoreWebView2_7>().map_err(e2s)?;
+        let env6 = self.env.cast::<ICoreWebView2Environment6>().map_err(e2s)?;
+        let settings = unsafe { env6.CreatePrintSettings() }.map_err(e2s)?;
+        let p = wide(path);
+        let res = PrintToPdfCompletedHandler::wait_for_async_operation(
+            Box::new(move |handler| unsafe { w7.PrintToPdf(PCWSTR(p.as_ptr()), &settings, &handler) }.map_err(webview2_com::Error::WindowsError)),
+            Box::new(move |hr, ok| { hr?; if !ok { return Err(windows::core::Error::from(E_POINTER)); } Ok(()) }),
+        );
+        res.map_err(|e| format!("print_to_pdf: {e:?}"))?;
+        Ok(())
     }
 
     pub fn set_zoom(&self, id: u64, zoom: f64) -> Result<(), String> {

@@ -80,7 +80,12 @@ fn main() {
             commands::download_action,
             commands::tabs_set_group,
             commands::tabs_clear_group,
+            commands::bookmark_dedupe,
+            commands::bookmark_reorder,
             commands::print_page,
+            commands::save_pdf,
+            commands::download_retry,
+            commands::download_open,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");
