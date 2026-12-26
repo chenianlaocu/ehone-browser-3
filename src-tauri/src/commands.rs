@@ -280,3 +280,21 @@ pub fn focus_shell(app: tauri::AppHandle) -> Result<(), String> {
         };
     }).map_err(|e| e.to_string())
 }
+
+
+#[tauri::command]
+pub fn ack_crash_recovery() -> bool {
+    state::with_state(|s| s.ack_crash_recovery()).unwrap_or(false)
+}
+#[tauri::command]
+pub fn permission_list(origin: Option<String>) -> Vec<serde_json::Value> {
+    state::with_state(|s| s.list_site_permissions(origin.as_deref())).unwrap_or_default()
+}
+#[tauri::command]
+pub fn permission_set(origin: String, feature: String, decision: String) -> Result<serde_json::Value, String> {
+    state::with_state(|s| s.set_site_permission(&origin, &feature, &decision)).unwrap_or_else(|| Err("state not initialised".into()))
+}
+#[tauri::command]
+pub fn permission_reset(origin: String, feature: String) -> Result<usize, String> {
+    state::with_state(|s| s.reset_site_permission(&origin, &feature)).unwrap_or_else(|| Err("state not initialised".into()))
+}

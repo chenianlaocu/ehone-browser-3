@@ -70,6 +70,10 @@ fn main() {
             commands::theme_resolved,
             commands::tab_engine_muted,
             commands::focus_shell,
+            commands::permission_list,
+            commands::permission_set,
+            commands::permission_reset,
+            commands::ack_crash_recovery,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");
@@ -84,8 +88,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Resized(_) = event {
-                state::resize(window.scale_factor().unwrap_or(1.0));
+            match event {
+                tauri::WindowEvent::Resized(_) => state::resize(window.scale_factor().unwrap_or(1.0)),
+                tauri::WindowEvent::CloseRequested { .. } => state::mark_clean_shutdown(),
+                _ => {}
             }
         })
         .run(tauri::generate_context!())

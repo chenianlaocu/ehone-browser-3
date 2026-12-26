@@ -60,3 +60,8 @@ export const themeResolved = () => invoke<string>('theme_resolved')
 export const tabEngineMuted = (id: number) => invoke<boolean | null>('tab_engine_muted', { id })
 
 export const focusShell = () => invoke<void>('focus_shell')
+export const permissionList = (origin?: string | null) => invoke<any[]>('permission_list', { origin: origin ?? null })
+export const permissionSet = (origin: string, feature: string, decision: string) => invoke<any>('permission_set', { origin, feature, decision })
+export const permissionReset = (origin: string, feature: string) => invoke<number>('permission_reset', { origin, feature })
+
+export const ackCrashRecovery = () => invoke<boolean>('ack_crash_recovery')

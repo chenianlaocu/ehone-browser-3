@@ -8,13 +8,14 @@ import {
   zoomStep, zoomReset, bookmarkBarItems, bookmarkToggleCurrent, bookmarkDelete, bookmarkUpdate,
   shortcutsEffective, windowToggleFullscreen, settingsSetPatch, setContentHidden, introApply, searchEngines,
   findStart, findNext, findPrev, findStop, setFindbarVisible, clearBrowsingData, openDevtools,
-  clipboardWrite, themeResolved, focusShell,
+  clipboardWrite, themeResolved, focusShell, permissionList, permissionSet, permissionReset, ackCrashRecovery,
 } from './ipc/commands'
 import { NewTabPage } from './pages/NewTab'
 import { InternalPage } from './pages/InternalPage'
 import { normalizeShortcuts, actionForChord, chordFromEvent } from './lib/shortcuts'
 import { resolveThemeLocal, msUntilNextBoundary } from './lib/theme'
 import { revealDomMatch } from './lib/find'
+import { PERMISSION_DEFS, decisionLabel, originOfUrl } from './lib/permissions'
 
 /** Tiny inline SVG icons (no remote assets; stroke 1.75 per guide §7.4). */
 function Icon({ name }: { name: 'back' | 'forward' | 'reload' | 'stop' | 'home' | 'lock' | 'warn' }) {
@@ -98,6 +99,8 @@ export default function App() {
   const [clearCache, setClearCache] = useState(true)
   const [clearCookies, setClearCookies] = useState(true)
   const [bookmarkEdit, setBookmarkEdit] = useState<BookmarkItem | null>(null)
+  const [siteInfoOpen, setSiteInfoOpen] = useState(false)
+  const [sitePermissions, setSitePermissions] = useState<any[]>([])
   const [notice, setNotice] = useState('')
   const editing = useRef(false)
   const omniboxRef = useRef<HTMLInputElement | null>(null)
@@ -130,12 +133,13 @@ export default function App() {
   const introOpen = !!snap && settings.intro_completed === false
   const shortcuts = useMemo(() => normalizeShortcuts(shortcutMap), [shortcutMap])
   const shortcutSig = JSON.stringify(settings.shortcuts ?? {})
-  const overlayHidesContent = introOpen || tabSearchOpen || clearDataOpen || !!bookmarkEdit
+  const overlayHidesContent = introOpen || tabSearchOpen || clearDataOpen || !!bookmarkEdit || siteInfoOpen
   const baseContentTop = showBookmarkBar ? 118 : 88
   const contentTop = baseContentTop + (findOpen ? 44 : 0)
   const currentFind = findResult.tabId === activeId ? findResult : { tabId: activeId ?? 0, active: -1, total: 0 }
   // WebView2 ICoreWebView2Find::ActiveMatchIndex is 1-based (-1 when none).
   const findCountText = currentFind.total > 0 ? `${currentFind.active >= 1 ? Math.min(currentFind.active, currentFind.total) : 0}/${currentFind.total}` : '0/0'
+  const siteOrigin = active?.kind === 'web' ? originOfUrl(active.url) : ''
 
   useEffect(() => { if (!editing.current) setDraft(active?.kind === 'web' ? active.url : '') }, [active?.id, active?.kind, active?.url])
 
@@ -186,6 +190,13 @@ export default function App() {
       if (onVisible) document.removeEventListener('visibilitychange', onVisible)
     }
   }, [settings.theme_mode, settings.theme_schedule_start, settings.theme_schedule_end, settings.font_size, settings.custom_font_family])
+
+  useEffect(() => {
+    if (!siteInfoOpen || !siteOrigin) { if (!siteOrigin) setSitePermissions([]); return }
+    let alive = true
+    permissionList(siteOrigin).then((rows) => { if (alive) setSitePermissions(Array.isArray(rows) ? rows : []) }).catch(() => {})
+    return () => { alive = false }
+  }, [siteInfoOpen, siteOrigin])
 
   const refreshBookmarks = useCallback(async () => {
     if (!showBookmarkBar) { setBm([]); return }
@@ -434,6 +445,24 @@ export default function App() {
       setBookmarkEdit(null); setBmVersion((v) => v + 1); setNotice('收藏已更新')
     })
   }
+  const changeSitePermission = (feature: string, decision: string) => {
+    if (!siteOrigin) return
+    void run(async () => {
+      await permissionSet(siteOrigin, feature, decision)
+      const rows = await permissionList(siteOrigin)
+      setSitePermissions(Array.isArray(rows) ? rows : [])
+      setNotice('站点权限已保存')
+    })
+  }
+  const clearSitePermission = (feature: string) => {
+    if (!siteOrigin) return
+    void run(async () => {
+      await permissionReset(siteOrigin, feature)
+      const rows = await permissionList(siteOrigin)
+      setSitePermissions(Array.isArray(rows) ? rows : [])
+      setNotice('站点权限已重置')
+    })
+  }
   const tabQuery = tabSearchText.trim().toLowerCase()
   const filteredTabs = tabs.filter((t) => `${t.title} ${t.url} ${t.page ?? ''}`.toLowerCase().includes(tabQuery))
 
@@ -477,9 +506,9 @@ export default function App() {
         <button className="eh-iconbtn" data-testid="nav-home" aria-label="主页" onClick={() => void run(() => navHome())}><Icon name="home" /></button>
 
         <form className="eh-omnibox" onSubmit={(e) => { e.preventDefault(); void commit(draft) }}>
-          <span className="eh-omni-security" aria-label={active?.kind === 'web' ? '安全信息' : '搜索'}>
+          <button type="button" className="eh-omni-security" data-testid="site-info-btn" aria-label={active?.kind === 'web' ? '站点信息' : '搜索'} title="站点信息" onClick={() => { if (active?.kind === 'web') setSiteInfoOpen(true) }}>
             <Icon name={active?.kind === 'web' && active.url.startsWith('https://') ? 'lock' : 'warn'} />
-          </span>
+          </button>
           <input
             ref={omniboxRef}
             className="eh-omni-input"
@@ -512,6 +541,10 @@ export default function App() {
         </div>
       )}
 
+      {snap?.crashedLastRun ? <div className="eh-recovery-bar" data-testid="crash-recovery-bar">
+        <span>上次浏览器异常退出，已尝试恢复上次普通会话；私密标签不会恢复。</span>
+        <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="crash-recovery-ack" onClick={() => { void ackCrashRecovery().then(() => setSnap((old) => old ? { ...old, crashedLastRun: false } : old)).catch(() => {}) }}>知道了</button>
+      </div> : null}
       {err ? <div data-testid="error-bar" style={{ color: 'var(--error)', fontSize: 12, padding: '2px 8px' }}>命令错误: {err}</div> : null}
       <div ref={contentRef} className="eh-content" style={{ top: contentTop }}>
         {active?.kind === 'newtab' && <NewTabPage onSearch={(q) => commit(q)} onOpenPage={openPage} />}
@@ -605,6 +638,33 @@ export default function App() {
             <div className="eh-modal-actions">
               <button className="eh-btn eh-btn-secondary" onClick={() => setBookmarkEdit(null)}>取消</button>
               <button className="eh-btn" data-testid="bookmark-edit-save" onClick={saveBookmarkEdit}>保存</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {siteInfoOpen && (
+        <div className="eh-modal-mask" data-testid="site-info-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) setSiteInfoOpen(false) }}>
+          <div className="eh-modal" role="dialog" aria-modal="true" aria-label="站点信息">
+            <div className="eh-modal-head"><h2>站点信息</h2><button className="eh-iconbtn" aria-label="关闭站点信息" onClick={() => setSiteInfoOpen(false)}>×</button></div>
+            <div className="eh-site-origin" data-testid="site-origin">{siteOrigin || '当前页面没有站点来源'}</div>
+            <div className="eh-modal-hint">{active?.url.startsWith('https://') ? 'HTTPS — 连接已加密' : 'HTTP — 连接未加密'}</div>
+            <h3>站点权限</h3>
+            {PERMISSION_DEFS.map((def) => {
+              const row = sitePermissions.find((p) => p.feature === def.feature)
+              const cur = row?.decision ?? 'ask'
+              return <div className="eh-perm-row" key={def.feature}>
+                <span className="eh-perm-label">{def.label}<small>{def.feature}</small></span>
+                <span className={'eh-perm-state eh-perm-' + cur} data-testid={`perm-state-${def.feature}`}>{decisionLabel(cur)}</span>
+                <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`perm-allow-${def.feature}`} onClick={() => changeSitePermission(def.feature, 'allow')}>允许</button>
+                <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`perm-deny-${def.feature}`} onClick={() => changeSitePermission(def.feature, 'deny')}>拒绝</button>
+                <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`perm-reset-${def.feature}`} onClick={() => clearSitePermission(def.feature)}>重置</button>
+              </div>
+            })}
+            <p className="eh-modal-hint">权限保存在本机 site_permissions 表；WebView2 PermissionRequested 按这里的设置返回 allow/deny，未设置时默认拒绝。弹窗由 NewWindowRequested 接管，始终在新标签页打开。</p>
+            <div className="eh-modal-actions">
+              <button className="eh-btn eh-btn-secondary" onClick={() => { setSiteInfoOpen(false); void openPage('permissions') }}>站点权限中心</button>
+              <button className="eh-btn" onClick={() => setSiteInfoOpen(false)}>关闭</button>
             </div>
           </div>
         </div>

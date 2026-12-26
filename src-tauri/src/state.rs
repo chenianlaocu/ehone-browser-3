@@ -76,6 +76,7 @@ pub struct BrowserSnapshot {
     pub theme: String,
     pub fullscreen: bool,
     pub find_native: bool,
+    pub crashed_last_run: bool,
 }
 
 #[derive(Clone)]
@@ -103,6 +104,7 @@ pub struct AppState {
     closed_tabs: Vec<ClosedTab>,
     pub fullscreen: bool,
     pub intro_step: u32,
+    crashed_last_run: bool,
     scale: f64,
     content_hidden: bool,
     findbar_visible: bool,
@@ -203,7 +205,7 @@ fn pump_events() {
 pub fn snapshot() -> BrowserSnapshot {
     STATE.with(|c| match c.borrow().as_ref() {
         Some(st) => st.snapshot(),
-        None => BrowserSnapshot { tabs: vec![], active: None, window_id: 1, runtime_version: String::new(), settings: Value::Null, theme: "light".to_string(), fullscreen: false, find_native: false },
+        None => BrowserSnapshot { tabs: vec![], active: None, window_id: 1, runtime_version: String::new(), settings: Value::Null, theme: "light".to_string(), fullscreen: false, find_native: false, crashed_last_run: false },
     })
 }
 
@@ -240,10 +242,10 @@ fn load_settings(store: &Store) -> Value {
 
 pub fn internal_title(page: &str) -> &'static str {
     match page { "settings" => "设置", "history" => "历史记录", "bookmarks" => "收藏", "downloads" => "下载",
-        "version" => "版本信息", "pages" => "内部页面列表", _ => "内部页面" }
+        "permissions" => "站点权限", "version" => "版本信息", "pages" => "内部页面列表", _ => "内部页面" }
 }
 
-fn allowed_internal(page: &str) -> bool { matches!(page, "settings"|"history"|"bookmarks"|"downloads"|"version"|"pages") }
+fn allowed_internal(page: &str) -> bool { matches!(page, "settings"|"history"|"bookmarks"|"downloads"|"permissions"|"version"|"pages") }
 
 /// ehone://settings / brim://history -> internal page name (S2 route v1 subset).
 pub fn parse_internal_input(text: &str) -> Option<String> {
@@ -279,8 +281,13 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     let scale = content_top_px as f64 / CONTENT_TOP_CSS;
     let top_px = (chrome_top_css(&settings) * scale).round() as i32;
     let mut engine = Engine::new(main_hwnd, top_px, Box::new(on_engine_event))?;
+    for p in store.site_permissions_list().unwrap_or_default() {
+        engine.set_permission_decision(&p.origin, &p.feature, &p.decision);
+    }
 
-    let restore = settings.get("restore_last_session").and_then(|v| v.as_bool()).unwrap_or(true);
+    let crashed_last_run = store.meta_get("runtime_clean").ok().flatten().as_deref() == Some("0");
+    let _ = store.meta_set("runtime_clean", "0");
+    let restore = settings.get("restore_last_session").and_then(|v| v.as_bool()).unwrap_or(true) || crashed_last_run;
     let rows = if restore { store.session_load(1).unwrap_or_default() } else { Vec::new() };
     let mut tabs: Vec<TabRec> = Vec::new();
     let mut active_id: Option<u64> = None;
@@ -318,7 +325,7 @@ pub fn init(app: AppHandle, main_hwnd: isize, content_top_px: i32) -> Result<(),
     let active = active_id.or(Some(tabs[0].id));
     if let Some(a) = active { if let Some(i) = tabs.iter().position(|t| t.id == a) { if tabs[i].kind == TabKind::Web { engine.set_active(Some(a)); } else { engine.set_active(None); } } }
 
-    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, scale, content_hidden: false, findbar_visible: false, last_context: None, last_find: None };
+    let mut st = AppState { tabs, active, next_id, engine, runtime_version: rt, store, settings, autocomplete: AutocompleteIndex::new(12), suppress_persist: false, closed_tabs: Vec::new(), fullscreen: false, intro_step: 0, crashed_last_run, scale, content_hidden: false, findbar_visible: false, last_context: None, last_find: None };
     st.refresh_autocomplete();
     let _ = APP.set(app);
     STATE.with(|c| *c.borrow_mut() = Some(st));
@@ -378,7 +385,7 @@ impl AppState {
             can_go_back: t.can_go_back, can_go_forward: t.can_go_forward,
             private_: t.private_, favicon: None, pinned: t.pinned, muted: t.muted, zoom: t.zoom,
         }).collect();
-        BrowserSnapshot { tabs, active: self.active, window_id: 1, runtime_version: self.runtime_version.clone(), settings: self.settings.clone(), theme: theme_from_settings(&self.settings), fullscreen: self.fullscreen, find_native: self.engine.find_native_supported() }
+        BrowserSnapshot { tabs, active: self.active, window_id: 1, runtime_version: self.runtime_version.clone(), settings: self.settings.clone(), theme: theme_from_settings(&self.settings), fullscreen: self.fullscreen, find_native: self.engine.find_native_supported(), crashed_last_run: self.crashed_last_run }
     }
 
     fn index_of(&self, id: u64) -> Option<usize> { self.tabs.iter().position(|t| t.id == id) }
@@ -448,6 +455,9 @@ impl AppState {
                 emit_event("browser://context", json!({"tabId": id, "kind": info.kind, "link": info.link, "source": info.source, "editable": info.editable, "selection": info.selection}));
             }
             TabEvent::Accelerator { .. } => {}
+            TabEvent::PermissionRequested { origin, feature, decision } => {
+                emit_event("permission://requested", json!({"tabId": id, "origin": origin, "feature": feature, "decision": decision}));
+            }
         }
     }
 
@@ -669,6 +679,31 @@ impl AppState {
         self.engine.is_muted(id)
     }
 
+    pub fn ack_crash_recovery(&mut self) -> bool { self.crashed_last_run = false; true }
+
+    pub fn list_site_permissions(&self, origin: Option<&str>) -> Vec<Value> {
+        self.store.site_permissions_list().unwrap_or_default().into_iter()
+            .filter(|r| origin.map(|o| r.origin.eq_ignore_ascii_case(o)).unwrap_or(true))
+            .filter_map(|r| serde_json::to_value(r).ok()).collect()
+    }
+    pub fn set_site_permission(&mut self, origin: &str, feature: &str, decision: &str) -> Result<Value, String> {
+        let origin = origin.trim().to_ascii_lowercase();
+        if origin.is_empty() { return Err("站点 origin 为空".into()); }
+        if decision != "allow" && decision != "deny" { return Err("decision 必须是 allow 或 deny".into()); }
+        if matches!(feature, "unknown" | "") { return Err("不支持的权限类型".into()); }
+        self.store.site_permission_set(&origin, feature, decision, now_unix()).map_err(|e| e.to_string())?;
+        self.engine.set_permission_decision(&origin, feature, decision);
+        emit_event("permissions://changed", json!({"origin": origin, "feature": feature, "decision": decision}));
+        Ok(json!({"origin": origin, "feature": feature, "decision": decision}))
+    }
+    pub fn reset_site_permission(&mut self, origin: &str, feature: &str) -> Result<usize, String> {
+        let origin = origin.trim().to_ascii_lowercase();
+        let n = self.store.site_permission_delete(&origin, feature).map_err(|e| e.to_string())?;
+        self.engine.set_permission_decision(&origin, feature, "ask");
+        emit_event("permissions://changed", json!({"origin": origin, "feature": feature, "decision": "ask"}));
+        Ok(n)
+    }
+
     pub fn add_probe_cookie(&self, id: u64, name: &str, value: &str, domain: &str, path: &str) -> Result<(), String> {
         self.engine.add_probe_cookie(id, name, value, domain, path)
     }
@@ -750,8 +785,9 @@ impl AppState {
             "history" => json!({"page":"history","items": self.store.history_list(500).unwrap_or_default()}),
             "bookmarks" => json!({"page":"bookmarks","items": self.store.bookmarks_list().unwrap_or_default()}),
             "downloads" => json!({"page":"downloads","items": self.store.downloads_list().unwrap_or_default()}),
+            "permissions" => json!({"page":"permissions","items": self.list_site_permissions(None)}),
             "version" => json!({"page":"version","appName":"Ehone Browser 3.0","appVersion":"0.1.0","runtimeVersion": self.runtime_version, "schemaVersion": self.store.schema_version().unwrap_or(0)}),
-            "pages" => json!({"page":"pages","items":["newtab","settings","history","bookmarks","downloads","version","pages"]}),
+            "pages" => json!({"page":"pages","items":["newtab","settings","history","bookmarks","downloads","permissions","version","pages"]}),
             _ => json!({"page": page}),
         }
     }
@@ -802,4 +838,12 @@ pub fn with_state_extracted<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> 
     });
     pump_and_emit();
     out
+}
+
+
+/// Called by the window CloseRequested handler before a normal shutdown.
+pub fn mark_clean_shutdown() {
+    STATE.with(|c| if let Ok(g) = c.try_borrow() {
+        if let Some(st) = g.as_ref() { let _ = st.store.meta_set("runtime_clean", "1"); }
+    });
 }

@@ -195,3 +195,12 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
   `REVIEW_CLEAR_HISTORY_DOWNLOADS_ONLY=true add=true cmd=true cookie_after=1`。
 - 回归：S3 `ALL PASS required AC=true elapsed=4353ms`；S1 `ALL PASS ... elapsed=15125ms`；S2 phase1/phase2 `ALL PASS`。
 - 新构建 `npm run build` 生成 `dist/assets/index-BfTsCe4V.js` 等（前端本轮只改提示文案/拒绝 Win，无 bundle 语义变化）。
+
+## 2026-12-26 追加：Chrome 风格补充建议第一批（仅代码 + 静态测试）
+
+按用户要求本轮**不启动浏览器、不跑真实窗口驱动**，只做代码和静态测试。范围取建议里的“先关 P0”剩余项：
+
+- **站点权限中心（P0）**：store 新增 `site_permissions_list/site_permission_set/site_permission_delete`（复用 `site_permissions(origin,feature,decision,updated_at)` 表）；engine 接 `ICoreWebView2::add_PermissionRequested`，按 `feature|origin` 查内存决策并 `SetState(ALLOW/DENY)`，**无记录默认 DENY**；state 启动加载 DB 决策并在 `set_site_permission/reset_site_permission` 热更新；commands `permission_list/permission_set/permission_reset` 已注册。App 的地址栏 security 图标改为 `site-info-btn` → `site-info-modal`（origin、HTTPS/HTTP、7 类权限：摄像头/麦克风/位置/通知/剪贴板/自动播放/其他传感器，允许/拒绝/重置，底部“站点权限中心”链接）；`InternalPage pages` 新增 `permissions` 页，设置页有 `open-permissions-page` 入口，`internal_snapshot('permissions')` 可用。IPC `permissionList/permissionSet/permissionReset` 已加。
+- **异常退出恢复（P0 一部分）**：state 用 meta `runtime_clean`：启动时若上次为 `0` → `crashed_last_run=true` 并强制 `restore_last_session`；启动后写 `0`，`WindowEvent::CloseRequested` → `mark_clean_shutdown()` 写 `1`。`BrowserSnapshot.crashedLastRun` 暴露；App 显示 `crash-recovery-bar`（带 `crash-recovery-ack` → `ack_crash_recovery`），明确“私密标签不会恢复”。（真实 kill/重启的端到端证据仍待下轮 Windows 驱动；本轮只做代码/单测。）
+- 同时修用后的编译/单测：`cargo test --workspace` → bin 1、ehone-core 34、ehone-engine 2（新增 permission origin/kind + browsing kind 旧测）、ehone-store 6（新增 site_permissions roundtrip）、legacy_import 6，全过；`npm run verify` → 5 files, **49 passed**（新增 `permissions.test.ts` + site-info modal test + crash banner test）；`npm run build` → `dist/assets/index-DhLczl7_.js 191.75kB`、`index-B4MA3EVd.css 17.03kB`；`cargo build -p ehone-browser-3` → Finished dev。
+- **未做（本轮不冒充）**：建议中 P1/P2 其他项全部未做（下载管理细化、标签组、书签导入导出、打印/PDF、书签文件夹 UI、多配置文件等）；`PermissionRequested` 的运行时行为、权限设置后页面实际 allow/deny、崩溃强杀重启恢复都**没有真实窗口验证**（等用户不再玩游戏后再跑）。站点权限 UI 中“弹窗权限”未映射 WebView2 permission kind，文案说明由 NewWindowRequested 接管。

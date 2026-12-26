@@ -282,3 +282,38 @@ describe('S3 review: shortcut recorder and internal page live refresh', () => {
     await waitFor(() => expect(n).toBeGreaterThan(before))
   })
 })
+
+describe('S3 supplement: site info permission center', () => {
+  it('opens site info from the omnibox security button and updates a permission', async () => {
+    capture()
+    h.invokeHandler = async (cmd: string) => {
+      if (cmd === 'browser_snapshot') return snap([tab(1, { kind: 'web', url: 'https://Example.com:8443/page', title: 'Example' })])
+      if (cmd === 'permission_list') return [{ origin: 'https://example.com:8443', feature: 'camera', decision: 'deny' }]
+      if (cmd === 'permission_set') return { ok: true }
+      return undefined
+    }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('site-info-btn')).toBeTruthy())
+    fireEvent.click(screen.getByTestId('site-info-btn'))
+    await waitFor(() => expect(screen.getByTestId('site-info-modal')).toBeTruthy())
+    expect(screen.getByTestId('site-origin').textContent).toBe('https://example.com:8443')
+    fireEvent.click(screen.getByTestId('perm-allow-camera'))
+    await waitFor(() => expect(h.all.find((c) => c.cmd === 'permission_set')?.args).toEqual({ origin: 'https://example.com:8443', feature: 'camera', decision: 'allow' }))
+    expect(h.all.some((c) => c.cmd === 'permission_list' && c.args.origin === 'https://example.com:8443')).toBe(true)
+  })
+})
+
+describe('S3 supplement: crash recovery banner', () => {
+  it('shows a crash recovery notice and acknowledges it', async () => {
+    capture()
+    h.invokeHandler = async (cmd: string) => {
+      if (cmd === 'browser_snapshot') return { ...snap([tab(1)]), crashedLastRun: true }
+      if (cmd === 'ack_crash_recovery') return true
+      return undefined
+    }
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('crash-recovery-bar')).toBeTruthy())
+    fireEvent.click(screen.getByTestId('crash-recovery-ack'))
+    await waitFor(() => expect(h.calls).toContain('invoke:ack_crash_recovery'))
+  })
+})

@@ -86,6 +86,13 @@ pub struct DownloadRow {
     pub error: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SitePermissionRow {
+    pub origin: String,
+    pub feature: String,
+    pub decision: String,
+    pub updated_at: i64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionTab {
     pub url: String,
     pub virtual_url: String,
@@ -259,6 +266,26 @@ impl Store {
     pub fn history_delete(&self, id: i64) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history WHERE id=?1", params![id])?) }
     pub fn history_clear(&self) -> Result<usize> { Ok(self.conn.execute("DELETE FROM history", [])?) }
 
+    // ---------- site permissions ----------
+    pub fn site_permissions_list(&self) -> Result<Vec<SitePermissionRow>> {
+        let mut st = self.conn.prepare("SELECT origin,feature,decision,updated_at FROM site_permissions ORDER BY updated_at DESC, origin, feature")?;
+        let rows = st.query_map([], |r| Ok(SitePermissionRow { origin:r.get(0)?, feature:r.get(1)?, decision:r.get(2)?, updated_at:r.get(3)? }))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+    pub fn site_permission_set(&self, origin: &str, feature: &str, decision: &str, ts: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO site_permissions(origin,feature,decision,updated_at) VALUES(?1,?2,?3,?4) ON CONFLICT(origin,feature) DO UPDATE SET decision=excluded.decision, updated_at=excluded.updated_at",
+            params![origin, feature, decision, ts],
+        )?;
+        Ok(())
+    }
+    pub fn site_permission_delete(&self, origin: &str, feature: &str) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM site_permissions WHERE origin=?1 AND feature=?2", params![origin, feature])?)
+    }
+    pub fn site_permissions_clear_origin(&self, origin: &str) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM site_permissions WHERE origin=?1", params![origin])?)
+    }
+
     // ---------- downloads ----------
     pub fn downloads_clear(&self) -> Result<usize> { Ok(self.conn.execute("DELETE FROM downloads", [])?) }
     pub fn downloads_list(&self) -> Result<Vec<DownloadRow>> {
@@ -408,6 +435,19 @@ mod tests {
         assert_eq!(b[0].title, "Changed"); assert_eq!(b[0].folder, "archive"); assert_eq!(b[0].updated_at, 300);
         assert_eq!(s.bookmark_delete(id).unwrap(), 1);
         assert_eq!(s.bookmark_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn site_permissions_roundtrip_and_reset() {
+        let s = Store::open_in_memory().unwrap();
+        s.site_permission_set("https://a.test", "camera", "allow", 10).unwrap();
+        s.site_permission_set("https://a.test", "camera", "deny", 20).unwrap();
+        s.site_permission_set("https://b.test", "notifications", "allow", 30).unwrap();
+        let rows = s.site_permissions_list().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.iter().find(|r| r.origin=="https://a.test").unwrap().decision, "deny");
+        assert_eq!(s.site_permission_delete("https://a.test", "camera").unwrap(), 1);
+        assert_eq!(s.site_permissions_list().unwrap().len(), 1);
     }
 
     #[test]

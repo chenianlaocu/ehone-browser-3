@@ -26,4 +26,5 @@ export interface BrowserSnapshot {
   theme: string
   fullscreen: boolean
   findNative?: boolean
+  crashedLastRun?: boolean
 }

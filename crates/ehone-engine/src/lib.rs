@@ -15,7 +15,7 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, ContextMenuRequestedEventHandler,
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
-    FindStartCompletedHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler,
+    FindStartCompletedHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler, PermissionRequestedEventHandler,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler, SourceChangedEventHandler,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
@@ -52,6 +52,7 @@ pub enum TabEvent {
     FindResult { active: i32, total: i32 },
     ContextMenu(ContextInfo),
     Accelerator { vk: u32, ctrl: bool, alt: bool, shift: bool },
+    PermissionRequested { origin: String, feature: String, decision: String },
 }
 
 /// Return true when the event was handled by the shell (used to mark accelerator keys handled).
@@ -72,6 +73,7 @@ pub struct Engine {
     private_dir: Option<PathBuf>,
     tabs: HashMap<u64, TabCtrl>,
     sink: Rc<RefCell<EventSink>>,
+    permission_decisions: Rc<RefCell<HashMap<String, String>>>,
     top: i32,
 }
 
@@ -98,6 +100,36 @@ unsafe fn pwstr_to_string(p: PWSTR) -> String {
 
 fn e2s(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
+}
+
+fn permission_kind_name(kind: COREWEBVIEW2_PERMISSION_KIND) -> &'static str {
+    match kind.0 {
+        1 => "microphone", 2 => "camera", 3 => "geolocation", 4 => "notifications",
+        5 => "other_sensors", 6 => "clipboard", 7 => "multiple_downloads", 8 => "file_read_write",
+        9 => "autoplay", 10 => "local_fonts", _ => "unknown",
+    }
+}
+fn permission_kind_by_name(name: &str) -> Option<COREWEBVIEW2_PERMISSION_KIND> {
+    Some(match name {
+        "microphone" => COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        "camera" => COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+        "geolocation" => COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION,
+        "notifications" => COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        "other_sensors" => COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS,
+        "clipboard" => COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+        "autoplay" => COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY,
+        "file_read_write" => COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE,
+        _ => return None,
+    })
+}
+/// Normalise a request URI to an origin key used by site_permissions: scheme://host[:port] (lowercase).
+fn permission_origin(uri: &str) -> String {
+    let t = uri.trim();
+    let Some(pos) = t.find("://") else { return String::new(); };
+    let scheme = t[..pos].to_ascii_lowercase();
+    let rest = &t[pos + 3..];
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() { String::new() } else { format!("{}://{}", scheme, host.to_ascii_lowercase()) }
 }
 
 fn now_millis() -> u128 {
@@ -281,6 +313,7 @@ impl Engine {
             private_dir: None,
             tabs: HashMap::new(),
             sink: Rc::new(RefCell::new(sink)),
+            permission_decisions: Rc::new(RefCell::new(HashMap::new())),
             top: content_top,
         };
         eng.apply_layout();
@@ -302,6 +335,12 @@ impl Engine {
 
     pub fn private_udf(&self) -> Option<String> {
         self.private_dir.as_ref().map(|p| p.to_string_lossy().to_string())
+    }
+
+    pub fn set_permission_decision(&self, origin: &str, feature: &str, decision: &str) {
+        let key = format!("{}|{}", feature, origin.to_ascii_lowercase());
+        let mut m = self.permission_decisions.borrow_mut();
+        if decision == "allow" || decision == "deny" { m.insert(key, decision.to_string()); } else { m.remove(&key); }
     }
 
     pub fn default_udf(&self) -> String { default_udf_dir().to_string_lossy().to_string() }
@@ -531,6 +570,35 @@ impl Engine {
                     &mut token,
                 )
                 .map_err(e2s)?;
+        }
+
+        // PermissionRequested: allow/deny from the persisted per-site decision. No stored decision = deny.
+        let sink_perm = self.sink.clone();
+        let pd = self.permission_decisions.clone();
+        let mut perm_token = 0i64;
+        unsafe {
+            webview.add_PermissionRequested(
+                &PermissionRequestedEventHandler::create(Box::new(move |_sender, args| {
+                    if let Some(a) = args {
+                        let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+                        let _ = unsafe { a.PermissionKind(&mut kind) };
+                        let mut p = PWSTR::null();
+                        let _ = unsafe { a.Uri(&mut p) };
+                        let origin = permission_origin(&unsafe { pwstr_to_string(p) });
+                        let feature = permission_kind_name(kind).to_string();
+                        let key = format!("{}|{}", feature, origin);
+                        let decision = pd.borrow().get(&key).cloned().unwrap_or_default();
+                        let state = if decision == "allow" { COREWEBVIEW2_PERMISSION_STATE_ALLOW } else { COREWEBVIEW2_PERMISSION_STATE_DENY };
+                        let _ = unsafe { a.SetState(state) };
+                        if !origin.is_empty() {
+                            let eff = if decision == "allow" { "allow" } else { "deny" };
+                            (sink_perm.borrow_mut())(id, TabEvent::PermissionRequested { origin, feature, decision: eff.to_string() });
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut perm_token,
+            ).map_err(e2s)?;
         }
 
         // ContextMenuRequested: capture target metadata; default WebView2 menu remains available.
@@ -892,5 +960,14 @@ mod tests {
         let both = Engine::browsing_data_kinds(true, true);
         assert_eq!(both.0, COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0);
         assert_eq!(Engine::browsing_data_kinds(false, false).0, 0);
+    }
+
+    #[test]
+    fn permission_origin_and_kind_names_are_stable() {
+        assert_eq!(permission_origin("https://Example.com:8443/a?b#c"), "https://example.com:8443");
+        assert_eq!(permission_origin("file:///C:/x"), "");
+        assert_eq!(permission_kind_name(COREWEBVIEW2_PERMISSION_KIND_CAMERA), "camera");
+        assert_eq!(permission_kind_by_name("camera"), Some(COREWEBVIEW2_PERMISSION_KIND_CAMERA));
+        assert_eq!(permission_kind_name(COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION), "geolocation");
     }
 }

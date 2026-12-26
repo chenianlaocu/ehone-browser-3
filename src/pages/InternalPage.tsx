@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import {
   internalSnapshot, historyClear, historyDelete, bookmarkDelete, bookmarkUpdate, openInternal,
-  restartIntro, settingsSetPatch, shortcutsCheck,
+  restartIntro, settingsSetPatch, shortcutsCheck, permissionReset,
 } from '../ipc/commands'
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFS, chordFromEvent, isReservedChord, normalizeShortcuts } from '../lib/shortcuts'
+import { decisionLabel, permissionLabel } from '../lib/permissions'
 
 function fmtTime(ts: number) { try { return new Date(ts * 1000).toLocaleString('zh-CN') } catch { return String(ts) } }
 
@@ -99,6 +100,7 @@ export function InternalPage({ page }: { page: string }) {
         <label className="eh-form-row"><span className="lbl">主页</span><input className="eh-input" data-testid="set-homepage" defaultValue={st.homepage ?? ''} onBlur={(e) => void save({ homepage: e.target.value })} /></label>
         <label className="eh-form-row"><span className="lbl">搜索引擎</span><select data-testid="set-search-engine" value={String(st.search_engine ?? 'bing')} onChange={(e) => void save({ search_engine: e.target.value })}>{engs.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
         <label className="eh-form-row"><span className="lbl">默认缩放</span><input className="eh-input" data-testid="set-default-zoom" type="number" step="0.05" defaultValue={st.default_zoom ?? 1.05} onBlur={(e) => void save({ default_zoom: Number(e.target.value) })} /></label>
+        <div className="eh-form-row"><span className="lbl">站点权限</span><button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="open-permissions-page" onClick={() => void openInternal('permissions')}>打开站点权限中心</button></div>
       </div>
       <div className="eh-card"><h2>主题与外观</h2>
         <label className="eh-form-row"><span className="lbl">主题模式</span><select data-testid="set-theme-mode" value={String(st.theme_mode ?? 'system')} onChange={(e) => void save({ theme_mode: e.target.value })}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option><option value="schedule">定时</option></select></label>
@@ -130,6 +132,20 @@ export function InternalPage({ page }: { page: string }) {
       </div>
       <div className="eh-card"><h2>版本信息</h2><div className="eh-kv"><b>WebView2 Runtime</b><span>{data.runtimeVersion}</span></div></div>
       <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid="restart-intro" onClick={async () => { await restartIntro(); await load() }}>重新开始引导</button>
+    </div>
+  }
+  if (page === 'permissions') {
+    const items: any[] = data.items ?? []
+    return <div className="eh-internal" data-testid="internal-permissions">
+      <h1>站点权限 <small>{items.length} 条</small></h1>
+      <p className="eh-modal-hint">按站点保存的权限决策；未设置的请求默认拒绝。WebView2 的 PermissionRequested 会使用这里的设置。</p>
+      <div className="eh-list">{items.map((p) => (
+        <div className="eh-row" key={p.origin + '|' + p.feature}>
+          <div className="eh-row-main"><div className="t">{permissionLabel(p.feature)} · {decisionLabel(p.decision)}</div><div className="m">{p.origin}</div></div>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" onClick={async () => { await permissionReset(p.origin, p.feature); await load() }}>重置</button>
+        </div>))}
+        {items.length === 0 && <div className="eh-empty">暂无站点权限记录</div>}
+      </div>
     </div>
   }
   if (page === 'history') {
