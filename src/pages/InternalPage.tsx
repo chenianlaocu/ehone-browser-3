@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import {
   internalSnapshot, historyClear, historyDelete, bookmarkDelete, bookmarkUpdate, bookmarkImportItems, openInternal,
-  restartIntro, settingsSetPatch, shortcutsCheck, permissionReset,
+  restartIntro, settingsSetPatch, shortcutsCheck, permissionReset, downloadAction,
 } from '../ipc/commands'
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFS, chordFromEvent, isReservedChord, normalizeShortcuts } from '../lib/shortcuts'
 import { decisionLabel, permissionLabel } from '../lib/permissions'
 import { downloadBookmarkFile, parseNetscapeBookmarks } from '../lib/bookmarkHtml'
 
 function fmtTime(ts: number) { try { return new Date(ts * 1000).toLocaleString('zh-CN') } catch { return String(ts) } }
+function fmtBytes(n: number) { if (!n || n <= 0) return '—'; if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; return (n / 1048576).toFixed(1) + ' MB' }
 
 function ShortcutEditor({ value, onSave }: { value: Record<string, string>; onSave: (v: Record<string, string>) => Promise<void> }) {
   const [draft, setDraft] = useState<Record<string, string>>(() => normalizeShortcuts(value))
@@ -84,7 +85,7 @@ export function InternalPage({ page }: { page: string }) {
     const add = async (name: string) => {
       try { const un = await listen(name, () => { if (alive) void load() }); if (alive) uns.push(un); else un?.() } catch { /* ignore */ }
     }
-    void add('bookmarks://changed'); void add('data://cleared')
+    void add('bookmarks://changed'); void add('data://cleared'); void add('downloads://changed')
     return () => { alive = false; for (const un of uns) { try { un() } catch { /* ignore */ } } }
   }, [load])
 
@@ -215,9 +216,21 @@ export function InternalPage({ page }: { page: string }) {
   }
   if (page === 'downloads') {
     const items: any[] = data.items ?? []
+    const stateLabel: Record<string, string> = { in_progress: '下载中', completed: '已完成', interrupted: '已中断' }
     return <div className="eh-internal" data-testid="internal-downloads">
       <h1>下载 <small>{items.length} 条</small></h1>
-      <div className="eh-list">{items.map((d) => (<div className="eh-row" key={d.id}><div className="eh-row-main"><div className="t">{d.title}</div><div className="m">{d.url}</div></div><span>{d.state}</span></div>))}
+      <div className="eh-list">{items.map((d) => {
+        const pct = d.total > 0 ? Math.min(100, Math.round(Number(d.received || 0) * 100 / Number(d.total))) : 0
+        return <div className="eh-row" key={d.id}>
+          <div className="eh-row-main"><div className="t">{d.title || d.url}</div><div className="m">{d.url}</div>
+            <div className="eh-dl-meta"><span>{stateLabel[d.state] || d.state}</span> · <span>{fmtBytes(Number(d.received || 0))} / {fmtBytes(Number(d.total || 0))}</span> · <span>{pct}%</span></div>
+            <div className="eh-dl-progress"><div style={{ width: pct + '%' }} /></div>
+          </div>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`download-pause-${d.id}`} onClick={async () => { await downloadAction(String(d.id), 'pause'); await load() }}>暂停</button>
+          <button className="eh-btn eh-btn-secondary eh-btn-mini" data-testid={`download-resume-${d.id}`} onClick={async () => { await downloadAction(String(d.id), 'resume'); await load() }}>继续</button>
+          <button className="eh-btn eh-btn-danger eh-btn-mini" data-testid={`download-cancel-${d.id}`} onClick={async () => { await downloadAction(String(d.id), 'cancel'); await load() }}>取消</button>
+        </div>
+      })}
         {items.length === 0 && <div className="eh-empty">暂无下载记录</div>}</div>
     </div>
   }

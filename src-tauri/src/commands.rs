@@ -316,3 +316,9 @@ pub fn bookmark_import_items(items: Vec<serde_json::Value>) -> Result<usize, Str
 pub fn tabs_close_others(id: u64) -> Result<usize, String> {
     state::with_state(|s| s.close_other_tabs(id)).unwrap_or_else(|| Err("state not initialised".into()))
 }
+
+
+#[tauri::command]
+pub fn download_action(id: String, action: String) -> Result<serde_json::Value, String> {
+    state::with_state(|s| s.download_action(&id, &action)).unwrap_or_else(|| Err("state not initialised".into()))
+}

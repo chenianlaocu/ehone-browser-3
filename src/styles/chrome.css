@@ -128,3 +128,4 @@ body { font-size: var(--eh-font-size, 14px); }
 .eh-ac-remove { flex: 0 0 22px; height: 22px; border: none; border-radius: var(--radius); background: transparent; color: var(--text-light); cursor: pointer; }
 .eh-ac-remove:hover { background: var(--eh-active); color: var(--text); }
 .eh-bookmark-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin: 8px 0; } .eh-bookmark-tools label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-light); }
+.eh-dl-meta { font-size: 12px; color: var(--text-light); margin-top: 2px; } .eh-dl-progress { height: 4px; border-radius: 2px; background: var(--border); margin-top: 4px; overflow: hidden; } .eh-dl-progress > div { height: 100%; background: var(--primary); }

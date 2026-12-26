@@ -71,3 +71,5 @@ export const suggestionDismiss = (url: string) => invoke<number>('suggestion_dis
 export const bookmarkImportItems = (items: any[]) => invoke<number>('bookmark_import_items', { items })
 
 export const tabsCloseOthers = (id: number) => invoke<number>('tabs_close_others', { id })
+
+export const downloadAction = (id: string, action: 'pause' | 'resume' | 'cancel') => invoke<any>('download_action', { id, action })

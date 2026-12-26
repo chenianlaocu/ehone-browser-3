@@ -217,3 +217,5 @@ DPI150 probe → topOffset 177 (= (88+30)*1.5)，DPI150_OK=true
 - 第三小补：标签右键菜单新增「关闭其他标签页」（state close_other_tabs 保 pinned 不关；command tabs_close_others + IPC tabsCloseOthers + App 菜单项）。静态验证仍 53 passed / cargo same；未真实窗口测。
 
 - P1.1 地址栏与搜索：settings 新增 `search_template_custom`；`url_input::resolve_with_template` 支持自定义 `{q}` 模板并保留 URL 识别；设置页 `set-search-template` 输入 + `search-template-reset` 清空恢复内置；新增 Rust 单测。`npm run verify` 53 passed；ehone-core 35 passed。
+
+- P1.2 下载管理器第一步（静态）：engine 接 `ICoreWebView2_4::add_DownloadStarting`，保存 `ICoreWebView2DownloadOperation`，订阅 `BytesReceivedChanged`/`StateChanged` 发 `DownloadStarted/DownloadUpdate`；state 写入 downloads 表并 emit `downloads://changed`；新增 `download_action`（pause/resume/cancel）+ IPC；InternalPage 下载页显示状态/字节/百分比/进度条及暂停/继续/取消按钮。`npm run verify` 53 passed；cargo 全过。未做：下载位置选择、重试/打开文件/所在目录、速度计算；真实下载未验证。

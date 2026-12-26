@@ -16,7 +16,7 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 
 use ehone_core::autocomplete::{self, AcEntry, AutocompleteIndex, BookmarkLike, HistoryLike};
 use ehone_engine::{Engine, TabEvent};
-use ehone_store::{SessionTab, Store};
+use ehone_store::{DownloadRow, SessionTab, Store};
 
 /// Chrome (tab strip 40 + toolbar 48) consumes the top 88 CSS px of the window.
 pub const CONTENT_TOP_CSS: f64 = 88.0;
@@ -458,6 +458,17 @@ impl AppState {
             TabEvent::PermissionRequested { origin, feature, decision } => {
                 emit_event("permission://requested", json!({"tabId": id, "origin": origin, "feature": feature, "decision": decision}));
             }
+            TabEvent::DownloadStarted { id: did, url, path, state, received, total } => {
+                let title = url.rsplit('/').next().and_then(|s| s.split('?').next()).filter(|s| !s.is_empty()).unwrap_or("下载").to_string();
+                let row = DownloadRow { id: did, title, url, path, managed_root: String::new(), timestamp: now_unix(), received, total, state: state.clone(), completed_at: if state == "completed" { Some(now_unix()) } else { None }, error: None };
+                let _ = self.store.download_add(&row);
+                emit_event("downloads://changed", json!({}));
+            }
+            TabEvent::DownloadUpdate { id: did, state, received, total, path } => {
+                let row = DownloadRow { id: did, title: String::new(), url: String::new(), path, managed_root: String::new(), timestamp: 0, received, total, state: state.clone(), completed_at: if state == "completed" { Some(now_unix()) } else { None }, error: None };
+                let _ = self.store.download_add(&row);
+                emit_event("downloads://changed", json!({}));
+            }
         }
     }
 
@@ -659,6 +670,11 @@ impl AppState {
             emit_event("find://result", json!({"tabId": id, "active": -1, "total": 0}));
         }
         Ok(())
+    }
+
+    pub fn download_action(&mut self, id: &str, action: &str) -> Result<Value, String> {
+        self.engine.download_action(id, action)?;
+        Ok(json!({"id": id, "action": action}))
     }
 
     pub fn clear_browsing_data(&mut self, history: bool, downloads: bool, cache: bool, cookies: bool) -> Result<Value, String> {

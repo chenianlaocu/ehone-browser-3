@@ -77,6 +77,7 @@ fn main() {
             commands::suggestion_dismiss,
             commands::bookmark_import_items,
             commands::tabs_close_others,
+            commands::download_action,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").expect("main window");

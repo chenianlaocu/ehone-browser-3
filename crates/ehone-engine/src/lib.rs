@@ -15,7 +15,7 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, ContextMenuRequestedEventHandler,
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
-    FindStartCompletedHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler, PermissionRequestedEventHandler,
+    BytesReceivedChangedEventHandler, DownloadStartingEventHandler, FindStartCompletedHandler, GetCookiesCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler, PermissionRequestedEventHandler, StateChangedEventHandler,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler, SourceChangedEventHandler,
 };
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
@@ -53,6 +53,8 @@ pub enum TabEvent {
     ContextMenu(ContextInfo),
     Accelerator { vk: u32, ctrl: bool, alt: bool, shift: bool },
     PermissionRequested { origin: String, feature: String, decision: String },
+    DownloadStarted { id: String, url: String, path: String, state: String, received: i64, total: i64 },
+    DownloadUpdate { id: String, state: String, received: i64, total: i64, path: String },
 }
 
 /// Return true when the event was handled by the shell (used to mark accelerator keys handled).
@@ -74,6 +76,7 @@ pub struct Engine {
     tabs: HashMap<u64, TabCtrl>,
     sink: Rc<RefCell<EventSink>>,
     permission_decisions: Rc<RefCell<HashMap<String, String>>>,
+    downloads: Rc<RefCell<HashMap<String, ICoreWebView2DownloadOperation>>>,
     top: i32,
 }
 
@@ -96,6 +99,20 @@ unsafe fn pwstr_to_string(p: PWSTR) -> String {
         CoTaskMemFree(Some(p.0 as *const std::ffi::c_void));
         out
     }
+}
+
+fn download_state_name(s: COREWEBVIEW2_DOWNLOAD_STATE) -> &'static str {
+    match s.0 { 2 => "completed", 1 => "interrupted", _ => "in_progress" }
+}
+fn read_download(op: &ICoreWebView2DownloadOperation) -> (String, i64, i64, String, String) {
+    let mut st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+    let _ = unsafe { op.State(&mut st) };
+    let mut received = 0i64; let mut total = 0i64;
+    let _ = unsafe { op.BytesReceived(&mut received) };
+    let _ = unsafe { op.TotalBytesToReceive(&mut total) };
+    let mut pu = PWSTR::null(); let _ = unsafe { op.Uri(&mut pu) }; let url = unsafe { pwstr_to_string(pu) };
+    let mut pp = PWSTR::null(); let _ = unsafe { op.ResultFilePath(&mut pp) }; let path = unsafe { pwstr_to_string(pp) };
+    (download_state_name(st).to_string(), received, total, url, path)
 }
 
 fn e2s(e: impl std::fmt::Debug) -> String {
@@ -314,6 +331,7 @@ impl Engine {
             tabs: HashMap::new(),
             sink: Rc::new(RefCell::new(sink)),
             permission_decisions: Rc::new(RefCell::new(HashMap::new())),
+            downloads: Rc::new(RefCell::new(HashMap::new())),
             top: content_top,
         };
         eng.apply_layout();
@@ -335,6 +353,16 @@ impl Engine {
 
     pub fn private_udf(&self) -> Option<String> {
         self.private_dir.as_ref().map(|p| p.to_string_lossy().to_string())
+    }
+
+    pub fn download_action(&self, id: &str, action: &str) -> Result<(), String> {
+        let op = self.downloads.borrow().get(id).cloned().ok_or_else(|| format!("download {id} not found"))?;
+        match action {
+            "pause" => unsafe { op.Pause() }.map_err(e2s),
+            "resume" => unsafe { op.Resume() }.map_err(e2s),
+            "cancel" => unsafe { op.Cancel() }.map_err(e2s),
+            _ => Err(format!("unknown download action {action}")),
+        }
     }
 
     pub fn set_permission_decision(&self, origin: &str, feature: &str, decision: &str) {
@@ -570,6 +598,39 @@ impl Engine {
                     &mut token,
                 )
                 .map_err(e2s)?;
+        }
+
+        // DownloadStarting: track the CoreWebView2DownloadOperation so pause/resume/cancel and
+        // progress state come from the real download instead of a fake UI counter.
+        let sink_dl = self.sink.clone();
+        let dl_map = self.downloads.clone();
+        if let Ok(w4) = webview.cast::<ICoreWebView2_4>() {
+            let mut token = 0i64;
+            let _ = unsafe { w4.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(move |_s, args| {
+                if let Some(a) = args {
+                    if let Ok(op) = unsafe { a.DownloadOperation() } {
+                        let did = format!("dl-{}", now_millis());
+                        let (state, received, total, url, path) = read_download(&op);
+                        let op_for_br = op.clone(); let sink_br = sink_dl.clone(); let id_br = did.clone();
+                        let mut t1 = 0i64;
+                        let _ = unsafe { op.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |_s, _a| {
+                            let (state, received, total, _url, path) = read_download(&op_for_br);
+                            (sink_br.borrow_mut())(id, TabEvent::DownloadUpdate { id: id_br.clone(), state, received, total, path });
+                            Ok(())
+                        })), &mut t1) };
+                        let op_for_st = op.clone(); let sink_st = sink_dl.clone(); let id_st = did.clone();
+                        let mut t2 = 0i64;
+                        let _ = unsafe { op.add_StateChanged(&StateChangedEventHandler::create(Box::new(move |_s, _a| {
+                            let (state, received, total, _url, path) = read_download(&op_for_st);
+                            (sink_st.borrow_mut())(id, TabEvent::DownloadUpdate { id: id_st.clone(), state, received, total, path });
+                            Ok(())
+                        })), &mut t2) };
+                        dl_map.borrow_mut().insert(did.clone(), op);
+                        (sink_dl.borrow_mut())(id, TabEvent::DownloadStarted { id: did, url, path, state, received, total });
+                    }
+                }
+                Ok(())
+            })), &mut token) };
         }
 
         // PermissionRequested: allow/deny from the persisted per-site decision. No stored decision = deny.
